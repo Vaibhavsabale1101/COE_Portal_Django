@@ -1,0 +1,38 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<div class="metrics">
+  <article><span>Total recorded visitors</span><strong>{{ total_count }}</strong></article>
+  <article><span>Showing records</span><strong>{{ visitors|length }}</strong></article>
+</div>
+<section class="panel">
+  <form method="get" class="filter">
+    <label>Search name, mobile or interest
+      <input type="search" name="q" value="{{ q }}">
+    </label>
+    <button class="primary">Filter</button>
+    <a class="button" href="/portal/visitors/">Reset</a>
+    <a class="button" href="/portal/export.php?type=visitors">Download CSV</a>
+  </form>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>#</th><th>Visited At</th><th>Name</th><th>Mobile Number</th><th>Interest</th><th>Page Visited</th></tr>
+      </thead>
+      <tbody>
+        {% for v in visitors %}
+        <tr>
+          <td>{{ v.id }}</td>
+          <td>{{ v.visited_at_str }}</td>
+          <td><b>{{ v.name }}</b></td>
+          <td>{{ v.phone }}</td>
+          <td>{{ v.interest|default:'—' }}</td>
+          <td>{{ v.page_visited }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6">No visitor records yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

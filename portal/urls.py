@@ -39,4 +39,6 @@ urlpatterns = [
     path('portal/upgrade.php', views.portal_upgrade, name='portal_upgrade'),
     path('portal/audit.php', views.portal_audit, name='portal_audit'),
     path('portal/action.php', views.portal_action, name='portal_action'),
+    path('visitor-checkin/', views.pub_visitor_checkin, name='pub_visitor_checkin'),
+    path('portal/visitors/', views.portal_visitors, name='portal_visitors'),
 ]

@@ -7,7 +7,7 @@ import secrets
 from django.conf import settings
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed, HttpResponseNotFound
+from django.http import HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed, HttpResponseNotFound, JsonResponse
 from django.shortcuts import redirect, render
 
 from .services import (
@@ -692,7 +692,7 @@ def portal_export(request):
         return resp
     exp_type = str(request.GET.get('type', 'students'))
     bid = int(request.GET.get('batch', 0) or 0)
-    if exp_type not in ('students', 'finance'):
+    if exp_type not in ('students', 'finance', 'visitors'):
         return HttpResponse('Invalid export.', status=400)
 
     today_str = datetime.date.today().strftime('%Y%m%d')
@@ -726,6 +726,10 @@ def portal_export(request):
                 'Pending' if e['score'] is None else round(e['score'], 2),
                 e['cert_status'],
             ])
+    elif exp_type == 'visitors':
+        write_row(['ID', 'Visited At', 'Visitor Name', 'Mobile Number', 'Interest', 'Page Visited', 'IP Address'])
+        for v in rows('SELECT * FROM coe_visitors ORDER BY id DESC'):
+            write_row([v['id'], fmt_dt(v['visited_at']), v['name'], v['phone'], v['interest'], v['page_visited'], v['ip_address']])
     else:
         write_row(['Type', 'ID', 'Date', 'Batch', 'Student or payee', 'Category or method', 'Reference', 'Amount INR', 'Status', 'Void reason'])
         p_sql = 'SELECT p.*, u.name, b.code FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id JOIN coe_users u ON u.id = e.user_id JOIN coe_batches b ON b.id = e.batch_id' + (' WHERE e.batch_id = %s' if bid else '') + ' ORDER BY p.paid_on, p.id'
@@ -1099,3 +1103,52 @@ def portal_action(request):
     except Exception:
         messages.error(request, 'Unable to save. Check your inputs and retry.')
     return redirect(back)
+
+
+def pub_visitor_checkin(request):
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    try:
+        name = inp(request.POST, 'name', 120)
+        phone = inp(request.POST, 'phone', 25)
+        if not re.fullmatch(r'[+0-9 ()-]{7,25}', phone):
+            raise ValueError('Enter a valid mobile number.')
+        interest = str(request.POST.get('interest', '')).strip()[:120]
+        page_visited = str(request.POST.get('page_visited', '/')).strip()[:190] or '/'
+        ip = request.META.get('REMOTE_ADDR', '')[:45]
+        u = current_user(request)
+        uid = int(u['id']) if u else None
+        execute(
+            'INSERT INTO coe_visitors(name, phone, interest, page_visited, ip_address, user_id) VALUES(%s, %s, %s, %s, %s, %s)',
+            [name, phone, interest, page_visited, ip, uid],
+        )
+        request.session['visitor_recorded'] = True
+        return JsonResponse({'ok': True})
+    except ValueError as e:
+        return JsonResponse({'ok': False, 'error': str(e)}, status=400)
+
+
+def portal_visitors(request):
+    u, resp = _require_admin(request)
+    if resp:
+        return resp
+    q = str(request.GET.get('q', '')).strip()[:190]
+    where = ''
+    args = []
+    if q:
+        where = ' WHERE LOCATE(%s, name) > 0 OR LOCATE(%s, phone) > 0 OR LOCATE(%s, interest) > 0'
+        args = [q, q, q]
+    visitors = rows(f'SELECT * FROM coe_visitors{where} ORDER BY id DESC LIMIT 500', args)
+    for v in visitors:
+        v['visited_at_str'] = fmt_dt(v['visited_at'])
+    total_count = int(value('SELECT COUNT(*) FROM coe_visitors') or 0)
+    return render(
+        request,
+        'portal/visitors.html',
+        {
+            'page_title': 'Website visitor log',
+            'visitors': visitors,
+            'total_count': total_count,
+            'q': q,
+        },
+    )

@@ -12,6 +12,7 @@ def portal_context(request):
             ('/portal/courses.php', 'Courses & fees'),
             ('/portal/batches.php', 'Batches & schedules'),
             ('/portal/students.php', 'Student register'),
+            ('/portal/visitors/', 'Visitor log'),
             ('/portal/finance.php', 'Collections & expenses'),
             ('/portal/reports.php', 'Reports'),
             ('/portal/upgrade.php', 'Portal upgrade'),
@@ -43,4 +44,5 @@ def portal_context(request):
         'current_path': path,
         'current_year': datetime.date.today().year,
         'now_ist': datetime.datetime.now().strftime('%d %b %Y, %H:%M'),
+        'visitor_recorded': bool(request.session.get('visitor_recorded') or u),
     }
