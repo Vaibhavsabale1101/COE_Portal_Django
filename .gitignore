@@ -1,18 +1,11 @@
-# Virtual environment
 .venv/
 venv/
 env/
-
-# Python cache
 __pycache__/
 *.py[cod]
 *$py.class
-
-# macOS & VS Code local files
 .DS_Store
 .vscode/
-
-# Local environment & database backups
 .env
 *.sql
 *.sqlite3
