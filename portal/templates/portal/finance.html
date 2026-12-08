@@ -1,0 +1,105 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <form method="get" class="filter">
+    <label>Batch
+      <select name="batch">
+        <option value="0">All batches</option>
+        {% for b in batches_filter %}
+          <option value="{{ b.id }}" {% if bid == b.id %}selected{% endif %}>{{ b.code }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="primary">Apply</button>
+    <a class="button" href="/portal/export.php?type=finance&amp;batch={{ bid }}">Export ledger CSV</a>
+    <button type="button" data-print>Print report</button>
+  </form>
+</section>
+{% include 'portal/report_heading.html' with doc_label='COLLECTION & EXPENDITURE REPORT' %}
+<p class="report-context">Batch: {{ batch_label }} · Generated {{ now_ist }} IST</p>
+<div class="metrics">
+  <article><span>Verified collection</span><strong>{{ col_inr }}</strong></article>
+  <article><span>Outstanding fees</span><strong>{{ outstanding_inr }}</strong></article>
+  <article><span>Recorded expenditure</span><strong>{{ exp_inr }}</strong></article>
+  <article><span>Collection less expenditure</span><strong>{{ net_inr }}</strong></article>
+</div>
+<p class="muted">All-time totals for the selected batch. Voided entries are excluded. This is a cash collection summary, not a tax or profit statement.</p>
+<section class="panel">
+  <h2>Verified collections</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Date</th><th>Student / batch</th><th>Amount</th><th>Mode / reference</th><th>Receipt</th></tr></thead>
+      <tbody>
+        {% for p in collections %}
+        <tr>
+          <td>{{ p.paid_on_str }}</td>
+          <td>{{ p.name }} / {{ p.code }}</td>
+          <td>{{ p.amount_inr }}</td>
+          <td>{{ p.method }} / {{ p.reference }}</td>
+          <td><a href="/portal/receipt.php?id={{ p.id }}">View receipt</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="panel no-print">
+  <h2>Record expenditure</h2>
+  <form action="/portal/action.php" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="expense">
+    <div class="formgrid">
+      <label>Batch
+        <select name="batch_id" required>
+          <option value="">Select batch</option>
+          {% for b in batches_select %}
+            <option value="{{ b.id }}" {% if bid == b.id %}selected{% endif %}>{{ b.code }} · {{ b.title }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Category (trainer, materials, etc.)<input type="text" name="category" required maxlength="500"></label>
+      <label>Payee<input type="text" name="payee" required maxlength="500"></label>
+      <label>Amount (₹)<input type="number" name="amount" step="0.01" required maxlength="500"></label>
+      <label>Expense date<input type="date" name="spent_on" value="{{ today_str }}" required maxlength="500"></label>
+      <label>Invoice / voucher reference<input type="text" name="reference" required maxlength="500"></label>
+    </div>
+    <label>Description<input type="text" name="description" required maxlength="500"></label>
+    <button class="primary">Save expenditure</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Expenditure ledger</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Date / batch</th><th>Category / payee</th><th>Description / reference</th><th>Amount</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for x in expenses_list %}
+        <tr>
+          <td>{{ x.spent_on_str }} / {{ x.code }}</td>
+          <td>{{ x.category }} / {{ x.payee }}</td>
+          <td>{{ x.description }} / {{ x.reference }}</td>
+          <td>{{ x.amount_inr }}</td>
+          <td>
+            {% if x.voided_at %}
+              Voided: {{ x.void_reason }}
+            {% else %}
+              <details>
+                <summary>Recorded · void correction</summary>
+                <form action="/portal/action.php" method="post" data-confirm="Void this expense entry?">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="void_expense">
+                  <input type="hidden" name="expense_id" value="{{ x.id }}">
+                  <label>Reason<input type="text" name="reason" required maxlength="500"></label>
+                  <button class="danger">Void expense</button>
+                </form>
+              </details>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% include 'portal/signature_blocks.html' %}
+{% endblock %}

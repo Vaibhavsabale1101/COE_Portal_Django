@@ -1,0 +1,25 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <p>Recent administrative actions and registrations. Payment and expenditure corrections retain their original entries.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Time</th><th>Staff / student</th><th>Action</th><th>Details</th></tr></thead>
+      <tbody>
+        {% for a in log_rows %}
+        <tr>
+          <td>{{ a.created_at_str }}</td>
+          <td>{{ a.name|default:'System' }}</td>
+          <td>{{ a.action }}</td>
+          <td>{{ a.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="toolbar">
+    {% if has_prev %}<a href="/portal/audit.php?page={{ prev_page }}">Previous</a>{% endif %}
+    {% if has_next %}<a href="/portal/audit.php?page={{ next_page }}">Next</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if c.revoked_at %}
+  <div class="error" role="alert">This certificate has been revoked.</div>
+{% else %}
+  <div class="toolbar">
+    <button class="primary" data-print>Print / save as PDF</button>
+    <a href="/portal/verify.php?token={{ c.token }}">Verify certificate</a>
+  </div>
+  <article class="certificate">
+    <div class="cert-top">GOVERNMENT POLYTECHNIC, KOLHAPUR</div>
+    <p>Centre of Excellence on Digitalization Through Simulation</p>
+    <div class="cert-rule"></div>
+    <h1>Certificate of Completion</h1>
+    <p>This is to certify that</p>
+    <h2>{{ c.student_name }}</h2>
+    <p>has successfully completed</p>
+    <h3>{{ c.course_title }}</h3>
+    <p>Batch <b>{{ c.batch_code }}</b><br>conducted from {{ c.start_date_str }} to {{ c.end_date_str }}.</p>
+    <p>The prescribed attendance, assessment and fee requirements have been fulfilled.</p>
+    <div class="cert-bottom">
+      <div>Certificate No.<br><b>{{ c.cert_no }}</b></div>
+      <div>Issued<br><b>{{ c.issued_date_str }}</b></div>
+      <div>Released by<br><b>COE Administration</b></div>
+    </div>
+    <p class="verify-note">Verification token: {{ c.token }}<br>Verify through the COE portal’s certificate verification page.</p>
+  </article>
+{% endif %}
+{% endblock %}

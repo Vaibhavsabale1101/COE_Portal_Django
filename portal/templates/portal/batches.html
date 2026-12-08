@@ -1,0 +1,60 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <h2>{% if edit %}Edit batch{% else %}Schedule a batch{% endif %}</h2>
+  <form action="/portal/action.php" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="batch">
+    <input type="hidden" name="id" value="{{ edit.id|default:0 }}">
+    <div class="formgrid">
+      <label>Course
+        <select name="course_id" id="course-choice" required>
+          <option value="">Select course</option>
+          {% for c in courses_list %}
+            <option value="{{ c.id }}" data-fee="{{ c.fee_decimal }}" {% if edit.course_id == c.id %}selected{% endif %}>{{ c.title }} · {{ c.fee_inr }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Unique batch code<input type="text" name="code" value="{{ edit.code|default:'' }}" required maxlength="500"></label>
+      <label>Start date<input type="date" name="start_date" value="{{ edit.start_date_str|default:'' }}" required maxlength="500"></label>
+      <label>End date<input type="date" name="end_date" value="{{ edit.end_date_str|default:'' }}" required maxlength="500"></label>
+      <label>Registration deadline<input type="date" name="registration_deadline" value="{{ edit.registration_deadline_str|default:'' }}" required maxlength="500"></label>
+      <label>Batch fee per student (₹)<input type="number" name="fee" value="{{ edit.fee_decimal|default:'' }}" step="0.01" required maxlength="500"></label>
+      <label>Maximum students<input type="number" name="capacity" value="{{ edit.capacity|default:30 }}" step="0.01" required maxlength="500"></label>
+      <label>Minimum attendance (%)<input type="number" name="attendance_min" value="{{ edit.attendance_min|default:75 }}" step="0.01" required maxlength="500"></label>
+      <label>Passing marks (%)<input type="number" name="pass_min" value="{{ edit.pass_min|default:40 }}" step="0.01" required maxlength="500"></label>
+      <label>Venue<input type="text" name="venue" value="{{ edit.venue|default:'' }}" required maxlength="500"></label>
+      <label>Trainer<input type="text" name="trainer" value="{{ edit.trainer|default:'' }}" required maxlength="500"></label>
+      <label>Status
+        <select name="status">
+          {% for st in statuses %}
+            <option {% if edit.status == st or not edit and st == 'draft' %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    <p class="muted">Draft: staff only. Open: accepts registration until the deadline. Closed: teaching and attendance. Completed: eligible students can receive certificates after the end date.</p>
+    <button class="primary">Save batch</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>All batches</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Batch / Course</th><th>Dates</th><th>Fee</th><th>Seats</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for b in all_batches %}
+        <tr>
+          <td><b>{{ b.code }}</b><br>{{ b.title }}</td>
+          <td>{{ b.start_date_str }} to {{ b.end_date_str }}</td>
+          <td>{{ b.fee_inr }}</td>
+          <td>{{ b.enrolled }} / {{ b.capacity }}</td>
+          <td>{{ b.status }}</td>
+          <td><a href="/portal/batch.php?id={{ b.id }}">Manage</a> · <a href="/portal/batches.php?edit={{ b.id }}">Edit</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

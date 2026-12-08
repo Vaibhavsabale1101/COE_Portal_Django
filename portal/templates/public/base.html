@@ -1,0 +1,79 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Centre of Excellence on Digitalization Through Simulation at Government Polytechnic, Kolhapur. Laboratories, courses, training and collaboration.">
+<title>{{ page_title }} | COE · Government Polytechnic, Kolhapur</title>
+<link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/assets/style.css">
+<link rel="stylesheet" href="/static/assets/theme.css">
+<script src="/static/assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="institution"><div class="wrap">Government Polytechnic, Kolhapur <span>First Autonomous Institute of Government of Maharashtra</span></div></div>
+<header>
+  <div class="wrap brandrow">
+    <a class="brand" href="/"><img class="institute-logo" src="/static/assets/images/gpk-logo.png" width="76" height="76" alt="Government Polytechnic Kolhapur logo"><span>Centre of Excellence<small>Digitalization Through Simulation</small></span></a>
+    <a class="headercontact" href="/portal/catalog.php">Course registration</a>
+    <button class="menu-toggle" aria-controls="navigation" aria-expanded="false">Menu</button>
+  </div>
+  <nav id="navigation" aria-label="Main navigation">
+    <div class="wrap navlinks">
+      {% for url, label in public_nav %}
+        {% if url == '/laboratories.php' %}
+          <div class="navgroup">
+            <a href="/laboratories.php" {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}class="active" aria-current="page"{% endif %}>Laboratories</a>
+            <button class="lab-toggle" aria-expanded="false" aria-controls="lab-menu" aria-label="Show laboratories">⌄</button>
+            <div class="dropdown" id="lab-menu">
+              <a href="/simulation.php">Engineering Simulation Lab</a>
+              <a href="/additive.php">Additive Manufacturing Lab</a>
+              <a href="/esdm.php">ESDM Lab</a>
+            </div>
+          </div>
+        {% else %}
+          <a href="{{ url }}" {% if current_path == url %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </nav>
+</header>
+<main id="main">
+  <section class="certification-banner" aria-label="Joint certification">
+    <div class="wrap certification-inner">
+      <span class="certification-dot" aria-hidden="true"></span>
+      <strong>Joint certification</strong>
+      <span>Government Polytechnic, Kolhapur <b>×</b> Honeywell Automation India Limited</span>
+      <img src="/static/assets/images/honeywell-logo.png" width="139" height="45" alt="Honeywell">
+      <a href="/courses.php#brochures">View course brochures →</a>
+    </div>
+  </section>
+  {% block content %}{% endblock %}
+</main>
+<footer>
+  <div class="wrap footergrid">
+    <div>
+      <div class="footeridentity"><span class="footermark" aria-hidden="true">COE</span><strong>Centre of Excellence</strong></div>
+      <p>Digitalization Through Simulation<br>Government Polytechnic, Kolhapur<br>University Road, Vidyanagar, Kolhapur – 416004</p>
+    </div>
+    <div>
+      <strong>Explore</strong>
+      <a href="/courses.php#brochures">Download course brochures</a>
+      <a href="/laboratories.php">Our laboratories</a>
+      <a href="/courses.php">Courses &amp; training</a>
+      <a href="/portal/catalog.php">Register for a course</a>
+      <a href="/portal/verify.php">Certificate verification</a>
+      <a href="/events.php">News &amp; events</a>
+    </div>
+    <div>
+      <strong>Connect</strong>
+      <a href="mailto:coegpkolhapur@gmail.com">coegpkolhapur@gmail.com</a>
+      <a href="tel:+912312521038">0231-2521038</a>
+      <a href="https://www.gpkolhapur.ac.in" target="_blank" rel="noopener noreferrer">Institute website</a>
+    </div>
+  </div>
+  <div class="wrap copyright">© {{ current_year }} Centre of Excellence, Government Polytechnic, Kolhapur. All Rights Reserved.<span>Government Polytechnic, Kolhapur | Government of Maharashtra</span></div>
+</footer>
+</body>
+</html>

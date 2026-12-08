@@ -1,0 +1,16 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<section class="auth-panel">
+  <p>Import the database first. The setup key must match your private configuration. There is no default administrator password.</p>
+  <form method="post">
+    {% csrf_token %}
+    <label>Setup key<input type="password" name="setup_key" required maxlength="500"></label>
+    <label>Administrator name<input type="text" name="name" required maxlength="500"></label>
+    <label>Email<input type="email" name="email" required maxlength="500"></label>
+    <label>Phone<input type="tel" name="phone" required maxlength="500"></label>
+    <label>Password (12–72 characters)<input type="password" name="password" required maxlength="500"></label>
+    <button class="primary">Create administrator</button>
+  </form>
+</section>
+{% endblock %}

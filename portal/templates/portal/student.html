@@ -1,0 +1,141 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<div class="split">
+  <section class="panel">
+    <span class="badge">{{ e.status }}</span>
+    <h2>{{ e.name }}</h2>
+    <dl>
+      <dt>Course / batch</dt><dd>{{ e.title }} / {{ e.code }}</dd>
+      <dt>Email / mobile</dt><dd>{{ e.email }} / {{ e.phone }}</dd>
+      <dt>Institute</dt><dd>{{ e.institute }}</dd>
+      <dt>Qualification</dt><dd>{{ e.qualification }}</dd>
+      <dt>Address</dt><dd>{{ e.address }}</dd>
+      <dt>Dates</dt><dd>{{ e.start_date_str }} to {{ e.end_date_str }}</dd>
+    </dl>
+  </section>
+  <section class="panel">
+    <h2>Progress &amp; fees</h2>
+    <div class="balance">
+      <span>Agreed fee</span><b>{{ e.fee_inr }}</b>
+      <span>Verified payments</span><b>{{ e.paid_inr }}</b>
+      <span>Outstanding</span><b>{{ e.balance_inr }}</b>
+      <span>Attendance</span><b>{{ e.attendance|floatformat:1 }}% ({{ e.present }} / {{ e.held }} held sessions)</b>
+      <span>Exam result</span><b>{% if e.score is None %}Pending{% else %}{{ e.score|floatformat:2 }}%{% endif %}</b>
+    </div>
+  </section>
+</div>
+<section class="panel">
+  <h2>Certificate</h2>
+  {% if e.certificate and not e.certificate.revoked_at %}
+    <p class="success">Certificate released on {{ e.certificate.issued_at_str }}.</p>
+    <a class="button primary" href="/portal/certificate.php?id={{ e.certificate.id }}">View / print certificate</a>
+    {% if is_admin %}
+      <details>
+        <summary>Revoke certificate</summary>
+        <form action="/portal/action.php" method="post" data-confirm="Revoke this certificate? Its public verification will show revoked.">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="revoke">
+          <input type="hidden" name="enrollment_id" value="{{ e.id }}">
+          <label>Reason<input type="text" name="reason" required maxlength="500"></label>
+          <button class="danger">Revoke certificate</button>
+        </form>
+      </details>
+    {% endif %}
+  {% else %}
+    {% if e.certificate %}<p class="error">Previous certificate revoked: {{ e.certificate.revoke_reason }}</p>{% endif %}
+    <p>{% if e.reasons %}{{ e.reasons|join:' · ' }}{% else %}All eligibility conditions are met. Awaiting staff release.{% endif %}</p>
+    {% if is_admin and not e.reasons %}
+      <form action="/portal/action.php" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="issue">
+        <input type="hidden" name="enrollment_id" value="{{ e.id }}">
+        <button class="primary">Release certificate</button>
+      </form>
+    {% endif %}
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Payments &amp; receipts</h2>
+  <p class="muted">Only staff-verified receipts count towards your fee balance. For payment instructions, contact the COE office.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Receipt</th><th>Date</th><th>Amount</th><th>Method / reference</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for p in payments %}
+        <tr>
+          <td><a href="/portal/receipt.php?id={{ p.id }}">{{ p.receipt_no }}</a></td>
+          <td>{{ p.paid_on_str }}</td>
+          <td>{{ p.amount_inr }}</td>
+          <td>{{ p.method }} / {{ p.reference }}</td>
+          <td>
+            {% if p.voided_at %}
+              Voided: {{ p.void_reason }}
+            {% elif is_admin %}
+              <details>
+                <summary>Verified · void correction</summary>
+                <form action="/portal/action.php" method="post" data-confirm="Void this payment entry? It will no longer count towards collection.">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="void_payment">
+                  <input type="hidden" name="payment_id" value="{{ p.id }}">
+                  <label>Correction reason<input type="text" name="reason" required maxlength="500"></label>
+                  <button class="danger">Void entry</button>
+                </form>
+              </details>
+            {% else %}
+              Verified
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if is_admin and e.status == 'registered' and e.balance_paise > 0 %}
+    <details>
+      <summary>Record verified payment</summary>
+      <form action="/portal/action.php" method="post" data-confirm="Confirm you have verified receipt of this payment?">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="payment">
+        <input type="hidden" name="enrollment_id" value="{{ e.id }}">
+        <div class="formgrid">
+          <label>Amount received (₹)<input type="number" name="amount" step="0.01" required maxlength="500"></label>
+          <label>Payment date<input type="date" name="paid_on" value="{{ today_str }}" required maxlength="500"></label>
+          <label>Method<select name="method"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></label>
+          <label>Bank / UPI reference or cash voucher<input type="text" name="reference" required maxlength="500"></label>
+        </div>
+        <button class="primary">Record verified receipt</button>
+      </form>
+    </details>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Attendance &amp; session timetable</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Date / time</th><th>Topic</th><th>Attendance</th></tr></thead>
+      <tbody>
+        {% for s in timetable %}
+        <tr>
+          <td>{{ s.session_date_str }} {{ s.start_time_str }}–{{ s.end_time_str }}</td>
+          <td>{{ s.topic }}</td>
+          <td>{{ s.att_label }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% if is_admin and e.status == 'registered' %}
+<details class="panel">
+  <summary>Cancel registration</summary>
+  <p>Cancellation is available only without active payments or released certificates. Refunds must be handled by the office before cancelling.</p>
+  <form action="/portal/action.php" method="post" data-confirm="Cancel this registration?">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="cancel">
+    <input type="hidden" name="enrollment_id" value="{{ e.id }}">
+    <label>Cancellation reason<input type="text" name="reason" required maxlength="500"></label>
+    <button class="danger">Cancel registration</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

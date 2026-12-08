@@ -1,0 +1,23 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<section class="panel">
+  <h2>Create your student account</h2>
+  <p>Use your name exactly as it should appear on your certificate.</p>
+  <form method="post">
+    {% csrf_token %}
+    <div class="formgrid">
+      <label>Full name<input type="text" name="name" required maxlength="500"></label>
+      <label>Email<input type="email" name="email" required maxlength="500"></label>
+      <label>Mobile number<input type="tel" name="phone" required maxlength="500"></label>
+      <label>Institute / organisation<input type="text" name="institute" required maxlength="500"></label>
+      <label>Qualification / current programme<input type="text" name="qualification" required maxlength="500"></label>
+      <label>Address<input type="text" name="address" required maxlength="500"></label>
+      <label>Password (12–72 characters)<input type="password" name="password" required maxlength="500"></label>
+      <label>Confirm password<input type="password" name="confirm_password" required maxlength="500"></label>
+    </div>
+    <p class="muted">Your details are used for COE registration, training administration and certification. Authorised staff can access these records.</p>
+    <button class="primary">Create account</button>
+  </form>
+</section>
+{% endblock %}

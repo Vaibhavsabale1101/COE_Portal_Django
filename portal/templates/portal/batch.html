@@ -1,0 +1,89 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<div class="toolbar">
+  <a class="button" href="/portal/batches.php?edit={{ b.id }}">Edit batch</a>
+  <a class="button" href="/portal/students.php?batch={{ b.id }}">Student list</a>
+  <a class="button" href="/portal/marks.php?batch={{ b.id }}">Enter exam marks</a>
+  <a class="button" href="/portal/finance.php?batch={{ b.id }}">Batch finance</a>
+</div>
+<section class="panel">
+  <div class="balance">
+    <span>Batch dates</span><b>{{ b.start_date_str }} to {{ b.end_date_str }}</b>
+    <span>Status</span><b>{{ b.status }}</b>
+    <span>Trainer / venue</span><b>{{ b.trainer }} / {{ b.venue }}</b>
+    <span>Certificate rules</span><b>{{ b.attendance_min }}% attendance · {{ b.pass_min }}% marks · full fees</b>
+  </div>
+</section>
+<section class="panel">
+  <h2>Session schedule &amp; attendance</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Date / time</th><th>Topic</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for s in sessions %}
+        <tr>
+          <td>{{ s.session_date_str }}<br>{{ s.start_time_str }}–{{ s.end_time_str }}</td>
+          <td>{{ s.topic }}</td>
+          <td>{% if s.held %}Held / attendance saved{% else %}Scheduled{% endif %}</td>
+          <td>
+            <a href="/portal/attendance.php?session={{ s.id }}">Mark attendance</a>
+            {% if not s.held %}
+              <form class="inline" action="/portal/action.php" method="post" data-confirm="Delete this scheduled session?">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete_session">
+                <input type="hidden" name="session_id" value="{{ s.id }}">
+                <button class="quiet">Delete</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <details>
+    <summary>Add session</summary>
+    <form method="post" action="/portal/action.php">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="session">
+      <input type="hidden" name="batch_id" value="{{ b.id }}">
+      <div class="formgrid">
+        <label>Date<input type="date" name="session_date" required maxlength="500"></label>
+        <label>Start time<input type="time" name="start_time" required maxlength="500"></label>
+        <label>End time<input type="time" name="end_time" required maxlength="500"></label>
+        <label>Session topic<input type="text" name="topic" required maxlength="500"></label>
+      </div>
+      <button class="primary">Add session</button>
+    </form>
+  </details>
+</section>
+<section class="panel">
+  <h2>Offline examination</h2>
+  <p class="muted">One final examination per batch. Once marks are entered, exam settings are locked.</p>
+  <form method="post" action="/portal/action.php">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="exam">
+    <input type="hidden" name="batch_id" value="{{ b.id }}">
+    <div class="formgrid">
+      <label>Exam title<input type="text" name="title" value="{{ exam.title|default:'Final assessment' }}" required maxlength="500"></label>
+      <label>Exam date<input type="date" name="exam_date" value="{{ exam.exam_date_str|default:'' }}" required maxlength="500"></label>
+      <label>Maximum marks<input type="number" name="max_marks" value="{{ exam.max_marks|default:100 }}" step="0.01" required maxlength="500"></label>
+    </div>
+    <button class="primary">Save exam schedule</button>
+  </form>
+</section>
+<section class="panel">
+  <h2>Batch coordinator</h2>
+  <p class="muted">Printed on receipts and reports for this batch. Update these details whenever the coordinator changes.</p>
+  <form action="/portal/action.php" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="coordinator">
+    <input type="hidden" name="batch_id" value="{{ b.id }}">
+    <div class="formgrid">
+      <label>Coordinator name<input type="text" name="coordinator_name" value="{{ coord.name }}" required maxlength="500"></label>
+      <label>Designation<input type="text" name="coordinator_designation" value="{{ coord.designation }}" required maxlength="500"></label>
+    </div>
+    <button class="primary">Save coordinator details</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if not ex %}
+  <section class="empty">Schedule the offline exam from <a href="/portal/batch.php?id={{ b.id }}">batch management</a> first.</section>
+{% else %}
+  <section class="panel">
+    <h2>{{ ex.title }}</h2>
+    <p>{{ ex.exam_date_str }} · Maximum {{ ex.max_marks }} marks · Pass threshold {{ b.pass_min }}%</p>
+    <p class="muted">Blank entries leave existing marks unchanged. Enter zero for a scored zero; unassessed students remain pending.</p>
+    <form action="/portal/action.php" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="marks">
+      <input type="hidden" name="batch_id" value="{{ b.id }}">
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Student</th><th>Marks obtained</th></tr></thead>
+          <tbody>
+            {% for st in students_list %}
+            <tr>
+              <td>{{ st.name }} · #{{ st.id }}</td>
+              <td>
+                <label class="sr-only" for="m{{ st.id }}">Marks for {{ st.name }}</label>
+                <input id="m{{ st.id }}" name="marks[{{ st.id }}]" type="number" min="0" max="{{ ex.max_marks }}" step="0.01" value="{{ st.marks|default_if_none:'' }}">
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <button class="primary">Save marks</button>
+    </form>
+  </section>
+{% endif %}
+{% endblock %}

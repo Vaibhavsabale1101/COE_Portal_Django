@@ -1,0 +1,25 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <form method="get">
+    <label>Certificate verification token<input type="text" name="token" value="{{ token }}" required maxlength="500"></label>
+    <button class="primary">Verify</button>
+  </form>
+  {% if token %}
+    {% if not c %}
+      <p class="error">No certificate matches this token.</p>
+    {% elif c.revoked_at %}
+      <p class="error">This certificate is revoked and is not valid.</p>
+    {% else %}
+      <h2 class="success">Valid certificate</h2>
+      <dl>
+        <dt>Certificate number</dt><dd>{{ c.cert_no }}</dd>
+        <dt>Awarded to</dt><dd>{{ c.student_name }}</dd>
+        <dt>Course</dt><dd>{{ c.course_title }}</dd>
+        <dt>Batch</dt><dd>{{ c.batch_code }}</dd>
+        <dt>Issued</dt><dd>{{ c.issued_date_str }}</dd>
+      </dl>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

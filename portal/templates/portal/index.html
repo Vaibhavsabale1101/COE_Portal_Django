@@ -1,0 +1,73 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if is_admin %}
+  <div class="metrics">
+    {% for label, val in metrics %}
+      <article><span>{{ label }}</span><strong>{{ val }}</strong></article>
+    {% endfor %}
+  </div>
+  <div class="split">
+    <section class="panel">
+      <h2>Manage the learning cycle</h2>
+      <div class="quicklinks">
+        <a href="/portal/courses.php">1. Set courses &amp; fees</a>
+        <a href="/portal/batches.php">2. Schedule batches</a>
+        <a href="/portal/students.php">3. Review registrations</a>
+        <a href="/portal/finance.php">4. Record collections &amp; expenses</a>
+      </div>
+      <p class="muted">Open a batch to manage its sessions, attendance, exam marks and student certificates.</p>
+    </section>
+    <section class="panel">
+      <h2>Collection position</h2>
+      <div class="balance">
+        <span>Total agreed student fees</span><b>{{ fees_inr }}</b>
+        <span>Verified collection</span><b>{{ col_inr }}</b>
+      </div>
+      <progress max="{{ progress_max }}" value="{{ progress_val }}"></progress>
+      <p class="muted">All-time totals. Voided entries are excluded. Net collection is not an accounting profit statement.</p>
+    </section>
+  </div>
+  <section class="panel">
+    <h2>Recent batches</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Batch</th><th>Course</th><th>Dates</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for b in recent_batches %}
+          <tr>
+            <td>{{ b.code }}</td>
+            <td>{{ b.title }}</td>
+            <td>{{ b.start_date_str }} to {{ b.end_date_str }}</td>
+            <td><span class="badge">{{ b.status }}</span></td>
+            <td><a href="/portal/batch.php?id={{ b.id }}">Manage</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% else %}
+  <p>Register for a course batch, track fees and learning progress, and access your released certificate.</p>
+  <a class="button primary" href="/portal/catalog.php">Browse available batches</a>
+  <div class="coursegrid">
+    {% for e in enrollments %}
+      <article class="panel">
+        <span class="badge">{{ e.code }} · {{ e.status }}</span>
+        <h2>{{ e.title }}</h2>
+        <p>{{ e.start_date_str }} to {{ e.end_date_str }}</p>
+        <div class="balance">
+          <span>Fee</span><b>{{ e.fee_inr }}</b>
+          <span>Paid</span><b>{{ e.paid_inr }}</b>
+          <span>Balance</span><b>{{ e.balance_inr }}</b>
+          <span>Attendance</span><b>{{ e.attendance|floatformat:1 }}%</b>
+          <span>Exam</span><b>{% if e.score is None %}Not recorded{% else %}{{ e.score|floatformat:1 }}%{% endif %}</b>
+        </div>
+        <a class="button" href="/portal/student.php?id={{ e.id }}">View registration</a>
+      </article>
+    {% endfor %}
+  </div>
+  {% if not enrollments %}
+    <div class="empty">No registrations yet. Choose an open batch to begin.</div>
+  {% endif %}
+{% endif %}
+{% endblock %}

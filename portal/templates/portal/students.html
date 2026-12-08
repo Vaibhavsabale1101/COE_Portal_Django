@@ -1,0 +1,28 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  {% include 'portal/filter_form.html' %}
+  <p class="muted">{{ register_rows|length }} matching registrations. CSV and printable report use these same filters.</p>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Reg. no.</th><th>Student / contact</th><th>Batch</th><th>Status</th><th>Fees / paid</th><th>Attendance</th><th>Exam</th><th>Certificate</th></tr>
+      </thead>
+      <tbody>
+        {% for e in register_rows %}
+        <tr>
+          <td><a href="/portal/student.php?id={{ e.id }}">{{ e.reg_no }}</a></td>
+          <td>{{ e.name }}<small>{{ e.email }} · {{ e.phone }}</small></td>
+          <td>{{ e.code }}</td>
+          <td>{{ e.status }}</td>
+          <td>{{ e.fee_inr }}<small>Paid {{ e.paid_inr }}</small></td>
+          <td>{{ e.attendance|floatformat:1 }}%</td>
+          <td>{% if e.score is None %}Pending{% else %}{{ e.score|floatformat:1 }}%{% endif %}</td>
+          <td>{{ e.cert_status }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

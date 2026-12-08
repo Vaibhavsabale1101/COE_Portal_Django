@@ -1,0 +1,37 @@
+<form method="get" class="filter" action="{{ filter_target }}">
+  <label>Batch
+    <select name="batch">
+      <option value="0">All batches</option>
+      {% for b in batches_list %}
+        <option value="{{ b.id }}" {% if bid == b.id %}selected{% endif %}>{{ b.code }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Course
+    <select name="course">
+      <option value="0">All courses</option>
+      {% for c in courses_list %}
+        <option value="{{ c.id }}" {% if course_id == c.id %}selected{% endif %}>{{ c.title }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status">
+      <option value="registered" {% if status == 'registered' %}selected{% endif %}>Active registrations</option>
+      <option value="cancelled" {% if status == 'cancelled' %}selected{% endif %}>Cancelled</option>
+      <option value="all" {% if status == 'all' %}selected{% endif %}>All registrations</option>
+    </select>
+  </label>
+  <label>Fee status
+    <select name="fees">
+      <option value="all" {% if fee_filter == 'all' %}selected{% endif %}>All fee accounts</option>
+      <option value="outstanding" {% if fee_filter == 'outstanding' %}selected{% endif %}>Fees outstanding</option>
+      <option value="paid" {% if fee_filter == 'paid' %}selected{% endif %}>Fully paid</option>
+    </select>
+  </label>
+  <label>Student name, email, phone or registration ID<input name="q" value="{{ search }}" maxlength="190" type="search"></label>
+  <button class="primary">Apply filters</button>
+  <a class="button" href="{{ filter_target }}">Reset</a>
+  <a class="button" href="/portal/export.php?type=students&amp;{{ filter_query }}">Download CSV</a>
+  <a class="button" href="/portal/reports.php?{{ filter_query }}">Printable report</a>
+</form>

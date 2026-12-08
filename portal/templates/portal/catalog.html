@@ -1,0 +1,43 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<p>Select a batch to register. Payment is recorded by COE staff after verification.</p>
+<div class="coursegrid">
+  {% for b in batch_list %}
+    <article class="panel">
+      <span class="badge">{{ b.domain }}</span>
+      <h2>{{ b.title }}</h2>
+      <p>{{ b.description|linebreaksbr }}</p>
+      <dl>
+        <dt>Batch</dt><dd>{{ b.code }}</dd>
+        <dt>Dates</dt><dd>{{ b.start_date_str }} to {{ b.end_date_str }}</dd>
+        <dt>Venue / trainer</dt><dd>{{ b.venue }} / {{ b.trainer }}</dd>
+        <dt>Fee</dt><dd>{{ b.fee_inr }}</dd>
+        <dt>Register by</dt><dd>{{ b.registration_deadline_str }}</dd>
+        <dt>Seats remaining</dt><dd>{{ b.seats_remaining }}</dd>
+        <dt>Certificate criteria</dt><dd>{{ b.attendance_min }}% attendance, {{ b.pass_min }}% exam marks and full payment</dd>
+      </dl>
+      <details>
+        <summary>Session schedule</summary>
+        {% for s in b.sessions %}
+          <p>{{ s.session_date_str }} · {{ s.start_time_str }}–{{ s.end_time_str }} · {{ s.topic }}</p>
+        {% empty %}
+          <p>Detailed session timings will be announced by the COE.</p>
+        {% endfor %}
+      </details>
+      {% if is_student %}
+        <form action="/portal/action.php" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="enroll">
+          <input type="hidden" name="batch_id" value="{{ b.id }}">
+          <button class="primary" {% if b.is_full %}disabled{% endif %}>{% if b.is_full %}Batch full{% else %}Register for this batch{% endif %}</button>
+        </form>
+      {% elif not portal_user %}
+        <a class="button primary" href="/portal/signup.php">Create account to register</a>
+      {% endif %}
+    </article>
+  {% endfor %}
+</div>
+{% if not batch_list %}
+  <div class="empty">No batches are currently open for registration. Please contact the COE for upcoming courses.</div>
+{% endif %}
+{% endblock %}

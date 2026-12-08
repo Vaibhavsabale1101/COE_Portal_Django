@@ -1,0 +1,146 @@
+[
+  {
+    "title": "Abaqus",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "Engineering Simulation"
+  },
+  {
+    "title": "SolidWorks",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "Engineering Simulation"
+  },
+  {
+    "title": "Fusion 360",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "Engineering Simulation"
+  },
+  {
+    "title": "Additive Manufacturing",
+    "weeks": 3,
+    "fee": 2000,
+    "domain": "Additive Manufacturing"
+  },
+  {
+    "title": "PCB & Hardware",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Digital VLSI",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Analog Design",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Verification",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Power & Reliability",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "RF & Physical Verification",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "SoC & Embedded",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "RISC-V Architect",
+    "weeks": 3,
+    "fee": 3000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Advanced Abaqus Simulation",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "Engineering Simulation"
+  },
+  {
+    "title": "SolidWorks Professional",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "Engineering Simulation"
+  },
+  {
+    "title": "Integrated Product Development",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "Engineering Simulation"
+  },
+  {
+    "title": "Advanced Additive Manufacturing",
+    "weeks": 6,
+    "fee": 4000,
+    "domain": "Additive Manufacturing"
+  },
+  {
+    "title": "PCB & Hardware",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Digital VLSI",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Analog Design",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Verification",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "Power & Reliability",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "RF & Physical Verification",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "SoC & Embedded",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  },
+  {
+    "title": "RISC-V Architect",
+    "weeks": 6,
+    "fee": 5000,
+    "domain": "ESDM"
+  }
+]

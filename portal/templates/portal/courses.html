@@ -1,0 +1,50 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <h2>{% if edit %}Edit course{% else %}Create course{% endif %}</h2>
+  <p class="muted">Set a standard fee. Each batch can have its own fee; existing student fees are preserved.</p>
+  <form action="/portal/action.php" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="course">
+    <input type="hidden" name="id" value="{{ edit.id|default:0 }}">
+    <div class="formgrid">
+      <label>Course title<input type="text" name="title" value="{{ edit.title|default:'' }}" required maxlength="500"></label>
+      <label>Laboratory / domain<input type="text" name="domain" value="{{ edit.domain|default:'' }}" required maxlength="500"></label>
+      <label>Standard fee (₹)<input type="number" name="fee" value="{{ edit.fee_decimal|default:'0.00' }}" step="0.01" required maxlength="500"></label>
+    </div>
+    <label>Description<textarea name="description" required rows="3" maxlength="5000">{{ edit.description|default:'' }}</textarea></label>
+    <label class="check"><input type="checkbox" name="active" {% if not edit or edit.active %}checked{% endif %}> Active course</label>
+    <button class="primary">Save course</button>
+    {% if edit %} <a href="/portal/courses.php">Cancel edit</a>{% endif %}
+  </form>
+</section>
+<section class="panel">
+  <h2>Brochure course catalogue</h2>
+  <p>Add the 24 three-week and six-week course options with their published fees. Existing courses and enrolled student fees are preserved.</p>
+  <form action="/portal/action.php" method="post" data-confirm="Add missing brochure course options?">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="import_brochure_courses">
+    <button class="primary">Add brochure courses</button>
+    <a href="/courses.php#brochures">View brochures</a>
+  </form>
+</section>
+<section class="panel">
+  <h2>Course catalogue</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Course</th><th>Domain</th><th>Standard fee</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for c in catalogue %}
+        <tr>
+          <td>{{ c.title }}</td>
+          <td>{{ c.domain }}</td>
+          <td>{{ c.fee_inr }}</td>
+          <td>{% if c.active %}Active{% else %}Inactive{% endif %}</td>
+          <td><a href="/portal/courses.php?edit={{ c.id }}">Edit</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

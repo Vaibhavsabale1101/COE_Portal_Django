@@ -1,0 +1,41 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<div class="toolbar">
+  <button class="primary" data-print>Print receipt / Save as PDF</button>
+  <a class="button" href="{% if is_admin %}/portal/student.php?id={{ e.id }}{% else %}/portal/{% endif %}">Back to registration</a>
+</div>
+<section class="panel receipt">
+  {% include 'portal/report_heading.html' with doc_label='COURSE FEE RECEIPT' %}
+  {% if p.voided_at %}
+    <div class="error">VOIDED — Not a valid payment acknowledgement<br>{{ p.void_reason }}</div>
+  {% endif %}
+  <div class="document-meta"><b>Receipt: {{ p.receipt_no }}</b><span>Payment date: {{ p.paid_on_str }}</span></div>
+  <h3>Registration &amp; student details</h3>
+  <dl>
+    <dt>Registration number</dt><dd>{{ e.reg_no }}</dd>
+    <dt>Registration date</dt><dd>{{ e.registered_at_str }}</dd>
+    <dt>Student name</dt><dd>{{ e.name }}</dd>
+    <dt>Email / phone</dt><dd>{{ e.email }} / {{ e.phone }}</dd>
+    <dt>Institute / qualification</dt><dd>{{ e.institute }} / {{ e.qualification }}</dd>
+    <dt>Address</dt><dd>{{ e.address }}</dd>
+    <dt>Registration status</dt><dd>{{ e.status }}</dd>
+    <dt>Course</dt><dd>{{ e.title }}</dd>
+    <dt>Batch code</dt><dd>{{ e.code }}</dd>
+    <dt>Batch period</dt><dd>{{ e.start_date_str }} to {{ e.end_date_str }}</dd>
+  </dl>
+  <h3>Transaction details</h3>
+  <dl>
+    <dt>Payment received</dt><dd><strong>{{ p.amount_inr }}</strong></dd>
+    <dt>Payment mode</dt><dd>{{ p.method }}</dd>
+    <dt>Transaction / voucher reference</dt><dd>{{ p.reference }}</dd>
+    <dt>Recorded by / at</dt><dd>{{ p.recorded_name }} / {{ p.created_at_str }}</dd>
+  </dl>
+  <table class="fee-summary">
+    <thead><tr><th>Total applicable fee</th><th>Total paid fee</th><th>Remaining fee</th></tr></thead>
+    <tbody><tr><td>{{ e.fee_inr }}</td><td>{{ e.paid_inr }}</td><td>{{ e.balance_inr }}</td></tr></tbody>
+  </table>
+  <p class="muted">Fee account position as at {{ now_ist }} IST. Total paid includes all valid payments and excludes voided entries. This receipt acknowledges only the payment shown above.</p>
+  {% include 'portal/signature_blocks.html' %}
+  <p class="document-note">Retain this receipt for your records. Validity is subject to the Accounts Section signature and stamp. This acknowledgement is not a tax invoice.</p>
+</section>
+{% endblock %}

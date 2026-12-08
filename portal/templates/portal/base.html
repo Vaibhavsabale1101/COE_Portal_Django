@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ page_title }} | COE Training Portal</title>
+<link rel="icon" href="/static/assets/favicon.svg">
+<link rel="stylesheet" href="/static/portal/portal.css">
+<script src="/static/portal/portal.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="identity" href="/portal/"><b>COE</b><span>Training Management<small>Government Polytechnic, Kolhapur</small></span></a>
+  <div class="account">
+    <a href="/">Public website</a>
+    {% if portal_user %}
+      <a href="/portal/password.php">Change password</a>
+      <span>{{ portal_user.name }} · {{ portal_user.role }}</span>
+      <form action="/portal/logout.php" method="post">{% csrf_token %}<button>Sign out</button></form>
+    {% else %}
+      <a href="/portal/login.php">Sign in</a>
+      <a href="/portal/signup.php">Student sign up</a>
+    {% endif %}
+  </div>
+</header>
+<div class="shell">
+  <aside>
+    <div class="side-label">{% if is_admin %}MANAGEMENT{% else %}STUDENT PORTAL{% endif %}</div>
+    <nav>
+      {% for url, label in portal_nav %}
+        <a href="{{ url }}" {% if current_path == url %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <p class="side-note">Courses. Learning.<br>Recognised achievement.</p>
+  </aside>
+  <main id="main">
+    <div class="page-heading">
+      {% if current_path == '/portal/' or current_path == '/portal/index.php' %}
+        <a class="back-link" href="/">← Back to website</a>
+      {% else %}
+        <a class="back-link" href="/portal/">← Back to dashboard</a>
+      {% endif %}
+      <div class="eyebrow">CENTRE OF EXCELLENCE</div>
+      <h1>{{ page_title }}</h1>
+    </div>
+    {% if messages %}
+      {% for msg in messages %}
+        <div class="{% if msg.tags == 'error' %}error{% else %}notice{% endif %}" role="status">{{ msg }}</div>
+      {% endfor %}
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<footer>Centre of Excellence on Digitalization Through Simulation · Government Polytechnic, Kolhapur</footer>
+</body>
+</html>

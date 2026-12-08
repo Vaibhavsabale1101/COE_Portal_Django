@@ -1,0 +1,35 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <h2>{{ s.topic }}</h2>
+  <p>{{ s.session_date_str }} · {{ s.start_time_str }}–{{ s.end_time_str }}</p>
+  <p class="muted">Choose present or absent for every student. Saving marks the session as held. Only held sessions count towards attendance; every session has equal weight.</p>
+  <form action="/portal/action.php" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="attendance">
+    <input type="hidden" name="session_id" value="{{ s.id }}">
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Student</th><th>Attendance</th></tr></thead>
+        <tbody>
+          {% for st in students_list %}
+          <tr>
+            <td>{{ st.name }} · #{{ st.id }}</td>
+            <td>
+              <label class="sr-only" for="a{{ st.id }}">Attendance for {{ st.name }}</label>
+              <select id="a{{ st.id }}" name="attendance[{{ st.id }}]" required>
+                <option value="">Select</option>
+                <option value="1" {% if st.present == 1 %}selected{% endif %}>Present</option>
+                <option value="0" {% if st.present == 0 %}selected{% endif %}>Absent</option>
+              </select>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <button class="primary">Save attendance</button>
+    <a href="/portal/batch.php?id={{ b.id }}">Back to batch</a>
+  </form>
+</section>
+{% endblock %}

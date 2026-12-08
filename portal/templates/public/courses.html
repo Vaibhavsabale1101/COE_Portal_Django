@@ -1,0 +1,50 @@
+{% extends 'public/base.html' %}
+{% block content %}
+<div class="pagehead"><div class="wrap"><a href="/">Home</a> / Courses &amp; Training<h1>Build skills. Create possibilities.</h1><p>Hands-on training in simulation, additive manufacturing and electronic systems.</p></div></div>
+<div class="wrap pagebody">
+  <div class="course-intro">
+    <div>
+      <span class="eyebrow">LEARN · PRACTISE · CERTIFY</span>
+      <h2>Your next step in engineering</h2>
+      <p>For students, faculty, professionals and industry aspirants. Choose a focused three-week programme or deepen your expertise over six weeks.</p>
+    </div>
+    <a class="button dark" href="/portal/catalog.php">View open batches &amp; register →</a>
+  </div>
+  {% for grp in groups %}
+  <section class="section" id="courses-{{ grp.weeks }}">
+    <div class="course-section-title">
+      <div>
+        <span class="eyebrow">{% if grp.weeks == 3 %}SHORT-TERM TRAINING{% else %}LONG-TERM TRAINING{% endif %}</span>
+        <h2>{{ grp.weeks }} weeks of practical learning</h2>
+      </div>
+      <span class="duration-pill">12 courses · {{ grp.weeks }} weeks</span>
+    </div>
+    <div class="cards brochure-courses">
+      {% for c in grp.items %}
+      <article class="card">
+        <span class="number">{{ c.num }}</span>
+        <p class="course-domain">{{ c.domain }}</p>
+        <h3>{{ c.title }}</h3>
+        <div class="course-price">₹{{ c.fee_fmt }}<small> / course</small></div>
+        <a class="textlink" href="/portal/catalog.php">Check batch availability →</a>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  <p>Fees above are as published in the supplied brochures. Check the selected batch’s fee and dates before registering.</p>
+  <section id="brochures" class="section">
+    <h2>Explore the course brochures</h2>
+    <div class="brochure-grid">
+      <article>
+        <a href="/static/assets/brochures/three-week-courses.pdf" target="_blank" rel="noopener"><img src="/static/assets/images/three-week-brochure.png" alt="3-week COE training brochure" loading="lazy"></a>
+        <a class="button dark" href="/static/assets/brochures/three-week-courses.pdf" download>Download 3-week brochure (PDF)</a>
+      </article>
+      <article>
+        <a href="/static/assets/brochures/six-week-courses.pdf" target="_blank" rel="noopener"><img src="/static/assets/images/six-week-brochure.png" alt="6-week COE training brochure" loading="lazy"></a>
+        <a class="button dark" href="/static/assets/brochures/six-week-courses.pdf" download>Download 6-week brochure (PDF)</a>
+      </article>
+    </div>
+  </section>
+</div>
+{% endblock %}

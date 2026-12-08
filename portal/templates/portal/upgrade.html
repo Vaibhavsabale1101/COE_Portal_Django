@@ -1,0 +1,13 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<section class="panel">
+  <h2>Batch coordinator update</h2>
+  <p>Back up your database, then run this update once after uploading the new files. It adds a table for the coordinator name and designation. It is safe to run again.</p>
+  <form method="post">
+    {% csrf_token %}
+    <button class="primary">Apply database update</button>
+  </form>
+  <p>After updating, open a batch to edit its coordinator. Keep your existing database settings. Do not run first-time setup again.</p>
+</section>
+{% endblock %}

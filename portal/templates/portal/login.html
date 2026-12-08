@@ -1,0 +1,16 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<div class="auth-panel">
+  <h2>Welcome to the COE portal</h2>
+  <p>Use your student or staff account.</p>
+  <form method="post">
+    {% csrf_token %}
+    <label>Email<input type="email" name="email" required maxlength="500"></label>
+    <label>Password<input type="password" name="password" required maxlength="500"></label>
+    <button class="primary">Sign in</button>
+  </form>
+  <p>New student? <a href="/portal/signup.php">Create an account</a>.</p>
+  <p class="muted">For account assistance, contact the COE office.</p>
+</div>
+{% endblock %}
