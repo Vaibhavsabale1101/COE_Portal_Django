@@ -28,6 +28,7 @@
         <form action="/portal/action.php" method="post">
           {% csrf_token %}
           <input type="hidden" name="action" value="enroll">
+                <div style="margin:0.6rem 0;"><label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Referral code (optional — 1-time use)</label><input type="text" name="referral_code" placeholder="e.g. COE-R1-A1B2C3" style="width:100%;max-width:240px;padding:0.4rem 0.6rem;border:1px solid #cbd5e1;border-radius:6px;text-transform:uppercase;"></div>
           <input type="hidden" name="batch_id" value="{{ b.id }}">
           <button class="primary" {% if b.is_full %}disabled{% endif %}>{% if b.is_full %}Batch full{% else %}Register for this batch{% endif %}</button>
         </form>

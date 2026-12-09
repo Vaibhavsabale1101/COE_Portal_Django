@@ -1,0 +1,173 @@
+{% extends "portal/base.html" %}
+{% block content %}
+<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
+  <h2 style="margin-top:0;">Referrals & Discount</h2>
+  <p style="color:#475569;margin-bottom:0;">
+    Active referral discount rate: <strong>{{ discount_pct }}%</strong> ·
+    Each fully paid course enrollment earns <strong>1 single-use referral code</strong> for 1 new student.
+  </p>
+</div>
+
+{% if is_admin %}
+<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
+  <h3 style="margin-top:0;">Configure Referral Discount Rate</h3>
+  <form method="post" action="/portal/action.php" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="set_referral_discount">
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Discount percentage (%)</label>
+      <input type="number" step="0.01" min="0" max="100" name="discount_pct" value="{{ discount_pct }}" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:140px;">
+    </div>
+    <button type="submit" class="btn btn-primary">Save discount rate</button>
+  </form>
+</div>
+
+<div class="card" style="padding:1.25rem;">
+  <h3 style="margin-top:0;">All Referral & Discount Activity</h3>
+  {% if all_referrals %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Original Student (Course)</th>
+          <th>Referred Student (Course)</th>
+          <th>Status</th>
+          <th>Discount</th>
+          <th>Approved At</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in all_referrals %}
+        <tr>
+          <td><code>{{ r.code }}</code></td>
+          <td>{{ r.referrer_name }}<br><small style="color:#64748b;">{{ r.source_course }} ({{ r.source_batch }})</small></td>
+          <td>
+            {% if r.referred_name %}
+              {{ r.referred_name }}<br><small style="color:#64748b;">{{ r.referred_course }} ({{ r.referred_batch }})</small>
+            {% else %}
+              <span style="color:#94a3b8;">Not yet claimed</span>
+            {% endif %}
+          </td>
+          <td><strong>{{ r.status_label }}</strong></td>
+          <td>{{ r.discount_pct }}% ({{ r.discount_inr }})</td>
+          <td>{{ r.approved_at_str|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">No referral codes generated yet. Codes generate automatically once a student completes full course payment.</p>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
+  <h3 style="margin-top:0;">My Earned Referral Codes (1 Code per Completed Course)</h3>
+  <p style="color:#475569;font-size:0.9rem;">Each code is generated after full registration & payment and becomes permanently inactive once used by 1 referred student.</p>
+  {% if my_codes %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th>Earned From Course</th>
+          <th>Referral Code</th>
+          <th>Referred Student</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in my_codes %}
+        <tr>
+          <td>{{ c.source_course }} ({{ c.source_batch }})</td>
+          <td><code>{{ c.code }}</code></td>
+          <td>
+            {% if c.referred_name %}
+              {{ c.referred_name }}<br><small style="color:#64748b;">{{ c.referred_course }}</small>
+            {% else %}
+              <span style="color:#94a3b8;">Unused (available for 1 student)</span>
+            {% endif %}
+          </td>
+          <td><strong>{{ c.status_label }}</strong></td>
+          <td>
+            {% if c.status == 'pending_approval' %}
+            <form method="post" action="/portal/action.php" style="margin:0;">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="approve_referral">
+              <input type="hidden" name="referral_id" value="{{ c.id }}">
+              <button type="submit" class="btn btn-primary">Approve Discount ({{ c.discount_pct }}%)</button>
+            </form>
+            {% elif c.status == 'approved' %}
+              <span style="color:#15803d;">Approved & Used ({{ c.discount_inr }})</span>
+            {% else %}
+              <span style="color:#64748b;">Share code with 1 new student</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">Complete full registration and payment for a course to unlock your referral code.</p>
+  {% endif %}
+</div>
+
+{% if unreferred_enrollments %}
+<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
+  <h3 style="margin-top:0;">Apply a Referral Code to Your Enrollment</h3>
+  <form method="post" action="/portal/action.php" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="redeem_referral">
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Your registered batch</label>
+      <select name="enrollment_id" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;">
+        {% for e in unreferred_enrollments %}
+        <option value="{{ e.id }}">{{ e.title }} ({{ e.code }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Referral code</label>
+      <input type="text" name="referral_code" placeholder="COE-R1-XXXXXX" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;text-transform:uppercase;">
+    </div>
+    <button type="submit" class="btn btn-primary">Submit Code for Approval</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card" style="padding:1.25rem;">
+  <h3 style="margin-top:0;">Discounts I Claimed Using a Referral Code</h3>
+  {% if my_claimed %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;">
+      <thead>
+        <tr>
+          <th>Code Used</th>
+          <th>Referred By</th>
+          <th>My Course</th>
+          <th>Discount</th>
+          <th>Approval Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in my_claimed %}
+        <tr>
+          <td><code>{{ m.code }}</code></td>
+          <td>{{ m.referrer_name }}</td>
+          <td>{{ m.referred_course }} ({{ m.referred_batch }})</td>
+          <td>{{ m.discount_pct }}% ({{ m.discount_inr }})</td>
+          <td><strong>{{ m.status_label }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">You have not claimed any referral discount yet.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

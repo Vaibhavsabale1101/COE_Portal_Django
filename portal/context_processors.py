@@ -15,6 +15,7 @@ def portal_context(request):
             ('/portal/courses.php', 'Courses & fees'),
             ('/portal/batches.php', 'Batches & schedules'),
             ('/portal/students.php', 'Student register'),
+            ('/portal/referrals.php', 'Referrals & discount'),
             ('/portal/visitors/', 'Visitor log'),
             ('/portal/finance.php', 'Collections & expenses'),
             ('/portal/reports.php', 'Reports'),
@@ -25,6 +26,7 @@ def portal_context(request):
         portal_nav = [
             ('/portal/', 'My dashboard'),
             ('/portal/catalog.php', 'Courses & registration'),
+            ('/portal/referrals.php', 'Referrals & discount'),
         ]
 
     public_nav = [

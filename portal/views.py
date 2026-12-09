@@ -328,6 +328,72 @@ def portal_index(request):
         )
 
 
+
+
+def _get_referral_discount_pct():
+    row = one('SELECT discount_pct FROM coe_referral_config WHERE id = 1')
+    return float(row['discount_pct']) if row else 10.0
+
+
+def _sync_referral_codes(user_id=None):
+    sql = """
+        SELECT e.id AS eid, e.user_id
+        FROM coe_enrollments e
+        WHERE e.status = 'registered'
+          AND (SELECT COALESCE(SUM(p.amount_paise), 0) FROM coe_payments p WHERE p.enrollment_id = e.id AND p.voided_at IS NULL) >= e.fee_paise
+          AND NOT EXISTS (SELECT 1 FROM coe_course_referrals r WHERE r.source_enrollment_id = e.id)
+    """
+    args = []
+    if user_id:
+        sql += " AND e.user_id = %s"
+        args.append(int(user_id))
+    pct = _get_referral_discount_pct()
+    for r in rows(sql, args):
+        eid = int(r['eid'])
+        code = f"COE-R{eid}-{secrets.token_hex(3).upper()}"
+        execute(
+            "INSERT IGNORE INTO coe_course_referrals(code, referrer_user_id, source_enrollment_id, discount_pct, status) VALUES(%s, %s, %s, %s, 'available')",
+            [code, int(r['user_id']), eid, pct],
+        )
+
+
+def _apply_referral_code_to_enrollment(student_id, enrollment_id, raw_code):
+    code = (raw_code or '').strip().upper()
+    if not code:
+        return False, 'Please enter a valid referral code.'
+    if one('SELECT id FROM coe_course_referrals WHERE referred_enrollment_id = %s', [int(enrollment_id)]):
+        return False, 'A referral code has already been applied to this enrollment.'
+    enr = one('SELECT id, user_id, fee_paise, status FROM coe_enrollments WHERE id = %s AND user_id = %s', [int(enrollment_id), int(student_id)])
+    if not enr or enr['status'] != 'registered':
+        return False, 'Valid active enrollment not found.'
+    ref = one('SELECT * FROM coe_course_referrals WHERE UPPER(code) = %s', [code])
+    if not ref:
+        return False, 'Referral code not found.'
+    if int(ref['referrer_user_id']) == int(student_id):
+        return False, 'You cannot use your own referral code.'
+    if ref['status'] != 'available' or ref['referred_user_id'] is not None:
+        return False, 'This referral code has already been used and is no longer active.'
+    pct = _get_referral_discount_pct()
+    disc_paise = int(round(int(enr['fee_paise']) * pct / 100.0))
+    execute(
+        """
+        UPDATE coe_course_referrals
+        SET referred_user_id = %s,
+            referred_enrollment_id = %s,
+            discount_pct = %s,
+            discount_paise = %s,
+            status = 'pending_approval',
+            redeemed_at = NOW()
+        WHERE id = %s AND status = 'available' AND referred_user_id IS NULL
+        """,
+        [int(student_id), int(enrollment_id), pct, disc_paise, int(ref['id'])],
+    )
+    updated = one('SELECT status, referred_enrollment_id FROM coe_course_referrals WHERE id = %s', [int(ref['id'])])
+    if not updated or int(updated['referred_enrollment_id'] or 0) != int(enrollment_id):
+        return False, 'This referral code was just claimed by another student.'
+    return True, f'Referral code {code} applied! Waiting for original student approval ({pct:.2f}% discount).'
+
+
 def portal_catalog(request):
     u = current_user(request)
     batch_list = rows(
@@ -788,6 +854,50 @@ def portal_action(request):
     u, resp = _require_user(request)
     if resp:
         return resp
+    act = (request.POST.get('action') or '').strip()
+    if request.method == 'POST' and act == 'redeem_referral':
+        if u['role'] != 'student':
+            return redirect('/portal/')
+        eid = int(request.POST.get('enrollment_id', 0) or 0)
+        ok, msg = _apply_referral_code_to_enrollment(u['id'], eid, request.POST.get('referral_code'))
+        messages.success(request, msg) if ok else messages.error(request, msg)
+        return redirect('/portal/referrals.php')
+
+    if request.method == 'POST' and act == 'approve_referral':
+        if u['role'] != 'student':
+            return redirect('/portal/')
+        rid = int(request.POST.get('referral_id', 0) or 0)
+        ref = one('SELECT * FROM coe_course_referrals WHERE id = %s AND referrer_user_id = %s', [rid, u['id']])
+        if not ref or ref['status'] != 'pending_approval':
+            messages.error(request, 'Referral request is not pending approval.')
+            return redirect('/portal/referrals.php')
+        execute(
+            "UPDATE coe_course_referrals SET status = 'approved', approved_at = NOW() WHERE id = %s AND status = 'pending_approval'",
+            [rid],
+        )
+        if ref['referred_enrollment_id']:
+            execute(
+                "UPDATE coe_enrollments SET fee_paise = GREATEST(0, CAST(fee_paise AS SIGNED) - %s) WHERE id = %s",
+                [int(ref['discount_paise']), int(ref['referred_enrollment_id'])],
+            )
+        _sync_referral_codes()
+        messages.success(request, f"Approved discount for referral code {ref['code']}. This code is now permanently marked as used.")
+        return redirect('/portal/referrals.php')
+
+    if request.method == 'POST' and act == 'set_referral_discount':
+        if u['role'] != 'admin':
+            return redirect('/portal/')
+        try:
+            pct = float(request.POST.get('discount_pct', 10))
+        except ValueError:
+            pct = -1
+        if pct < 0 or pct > 100:
+            messages.error(request, 'Discount rate must be between 0 and 100.')
+            return redirect('/portal/referrals.php')
+        execute('UPDATE coe_referral_config SET discount_pct = %s WHERE id = 1', [round(pct, 2)])
+        messages.success(request, f'Referral discount rate updated to {pct:.2f}%.')
+        return redirect('/portal/referrals.php')
+
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
 
@@ -812,6 +922,10 @@ def portal_action(request):
                 if enrolled_cnt >= int(b['capacity']):
                     raise ValueError('This batch is full.')
                 execute('INSERT INTO coe_enrollments(user_id, batch_id, fee_paise) VALUES(%s, %s, %s)', [u['id'], bid, b['fee_paise']])
+                new_enr = one('SELECT id FROM coe_enrollments WHERE user_id = %s AND batch_id = %s', [u['id'], bid])
+                ref_input = (request.POST.get('referral_code') or '').strip()
+                if new_enr and ref_input:
+                    _apply_referral_code_to_enrollment(u['id'], new_enr['id'], ref_input)
                 audit(request, 'student_registered', f'Batch {bid}')
             messages.success(request, 'Registration confirmed. Your fee details are shown in My dashboard.')
             return redirect('/portal/')
@@ -1103,6 +1217,118 @@ def portal_action(request):
     except Exception:
         messages.error(request, 'Unable to save. Check your inputs and retry.')
     return redirect(back)
+
+
+
+def portal_referrals(request):
+    u, resp = _require_user(request)
+    if resp:
+        return resp
+    _sync_referral_codes()
+    pct = _get_referral_discount_pct()
+    status_map = {
+        'available': 'Available (1 student)',
+        'pending_approval': 'Pending original student approval',
+        'approved': 'Approved & Used (Inactive)',
+    }
+    if u['role'] == 'admin':
+        all_referrals = rows(
+            """
+            SELECT r.*,
+                   u1.name AS referrer_name, c1.title AS source_course, b1.code AS source_batch,
+                   u2.name AS referred_name, c2.title AS referred_course, b2.code AS referred_batch
+            FROM coe_course_referrals r
+            JOIN coe_users u1 ON u1.id = r.referrer_user_id
+            JOIN coe_enrollments e1 ON e1.id = r.source_enrollment_id
+            JOIN coe_batches b1 ON b1.id = e1.batch_id
+            JOIN coe_courses c1 ON c1.id = b1.course_id
+            LEFT JOIN coe_users u2 ON u2.id = r.referred_user_id
+            LEFT JOIN coe_enrollments e2 ON e2.id = r.referred_enrollment_id
+            LEFT JOIN coe_batches b2 ON b2.id = e2.batch_id
+            LEFT JOIN coe_courses c2 ON c2.id = b2.course_id
+            ORDER BY r.id DESC
+            """
+        )
+        for r in all_referrals:
+            r['discount_inr'] = inr(r['discount_paise'])
+            r['status_label'] = status_map.get(r['status'], r['status'])
+            r['approved_at_str'] = r['approved_at'].strftime('%d %b %Y, %H:%M') if r['approved_at'] else ''
+        return render(
+            request,
+            'portal/referrals.html',
+            {
+                'page_title': 'Referrals & discount',
+                'is_admin': True,
+                'discount_pct': f'{pct:.2f}',
+                'all_referrals': all_referrals,
+            },
+        )
+    else:
+        my_codes = rows(
+            """
+            SELECT r.*,
+                   c1.title AS source_course, b1.code AS source_batch,
+                   u2.name AS referred_name, c2.title AS referred_course
+            FROM coe_course_referrals r
+            JOIN coe_enrollments e1 ON e1.id = r.source_enrollment_id
+            JOIN coe_batches b1 ON b1.id = e1.batch_id
+            JOIN coe_courses c1 ON c1.id = b1.course_id
+            LEFT JOIN coe_users u2 ON u2.id = r.referred_user_id
+            LEFT JOIN coe_enrollments e2 ON e2.id = r.referred_enrollment_id
+            LEFT JOIN coe_batches b2 ON b2.id = e2.batch_id
+            LEFT JOIN coe_courses c2 ON c2.id = b2.course_id
+            WHERE r.referrer_user_id = %s
+            ORDER BY r.id DESC
+            """,
+            [u['id']],
+        )
+        for c in my_codes:
+            c['discount_inr'] = inr(c['discount_paise'])
+            c['status_label'] = status_map.get(c['status'], c['status'])
+
+        unreferred_enrollments = rows(
+            """
+            SELECT e.id, b.code, c.title
+            FROM coe_enrollments e
+            JOIN coe_batches b ON b.id = e.batch_id
+            JOIN coe_courses c ON c.id = b.course_id
+            WHERE e.user_id = %s
+              AND e.status = 'registered'
+              AND NOT EXISTS (SELECT 1 FROM coe_course_referrals r WHERE r.referred_enrollment_id = e.id)
+            ORDER BY e.id DESC
+            """,
+            [u['id']],
+        )
+
+        my_claimed = rows(
+            """
+            SELECT r.*, u1.name AS referrer_name, c2.title AS referred_course, b2.code AS referred_batch
+            FROM coe_course_referrals r
+            JOIN coe_users u1 ON u1.id = r.referrer_user_id
+            JOIN coe_enrollments e2 ON e2.id = r.referred_enrollment_id
+            JOIN coe_batches b2 ON b2.id = e2.batch_id
+            JOIN coe_courses c2 ON c2.id = b2.course_id
+            WHERE r.referred_user_id = %s
+            ORDER BY r.id DESC
+            """,
+            [u['id']],
+        )
+        for m in my_claimed:
+            m['discount_inr'] = inr(m['discount_paise'])
+            m['status_label'] = status_map.get(m['status'], m['status'])
+
+        return render(
+            request,
+            'portal/referrals.html',
+            {
+                'page_title': 'Referrals & discount',
+                'is_admin': False,
+                'discount_pct': f'{pct:.2f}',
+                'my_codes': my_codes,
+                'unreferred_enrollments': unreferred_enrollments,
+                'my_claimed': my_claimed,
+            },
+        )
 
 
 def pub_visitor_checkin(request):
