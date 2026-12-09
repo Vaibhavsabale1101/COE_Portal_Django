@@ -1,4 +1,6 @@
+
 import datetime
+from django.db import connection
 from .services import current_user
 
 
@@ -6,6 +8,7 @@ def portal_context(request):
     u = current_user(request)
     is_admin = bool(u and u['role'] == 'admin')
     path = request.path
+
     if is_admin:
         portal_nav = [
             ('/portal/', 'Overview'),
@@ -36,6 +39,22 @@ def portal_context(request):
         ('/portal/', 'Training Portal'),
     ]
 
+    # Get total website visitors
+    total_visitors = 0
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT total_visitors FROM coe_site_stats WHERE id = 1"
+            )
+            result = cursor.fetchone()
+
+            if result:
+                total_visitors = result[0]
+
+    except Exception:
+        total_visitors = 0
+
     return {
         'portal_user': u,
         'is_admin': is_admin,
@@ -44,5 +63,10 @@ def portal_context(request):
         'current_path': path,
         'current_year': datetime.date.today().year,
         'now_ist': datetime.datetime.now().strftime('%d %b %Y, %H:%M'),
-        'visitor_recorded': bool(request.session.get('visitor_recorded') or u),
+        'visitor_recorded': bool(
+            request.session.get('visitor_recorded') or u
+        ),
+
+        # Website visitor counter
+        'total_visitors': total_visitors,
     }

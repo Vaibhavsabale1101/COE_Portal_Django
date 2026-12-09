@@ -1,3 +1,4 @@
+
 {% load static %}<!doctype html>
 <html lang="en">
 <head>
@@ -10,22 +11,48 @@
 <link rel="stylesheet" href="/static/assets/theme.css">
 <script src="/static/assets/site.js" defer></script>
 </head>
+
 <body>
+
 <a class="skip" href="#main">Skip to content</a>
-<div class="institution"><div class="wrap">Government Polytechnic, Kolhapur <span>First Autonomous Institute of Government of Maharashtra</span></div></div>
+
+<div class="institution">
+  <div class="wrap">
+    Government Polytechnic, Kolhapur
+    <span>First Autonomous Institute of Government of Maharashtra</span>
+  </div>
+</div>
+
 <header>
   <div class="wrap brandrow">
-    <a class="brand" href="/"><img class="institute-logo" src="/static/assets/images/gpk-logo.png" width="76" height="76" alt="Government Polytechnic Kolhapur logo"><span>Centre of Excellence<small>Digitalization Through Simulation</small></span></a>
+    <a class="brand" href="/">
+      <img class="institute-logo" src="/static/assets/images/gpk-logo.png"
+           width="76" height="76" alt="Government Polytechnic Kolhapur logo">
+      <span>
+        Centre of Excellence
+        <small>Digitalization Through Simulation</small>
+      </span>
+    </a>
+
     <a class="headercontact" href="/portal/catalog.php">Course registration</a>
     <button class="menu-toggle" aria-controls="navigation" aria-expanded="false">Menu</button>
   </div>
+
   <nav id="navigation" aria-label="Main navigation">
     <div class="wrap navlinks">
       {% for url, label in public_nav %}
         {% if url == '/laboratories.php' %}
           <div class="navgroup">
-            <a href="/laboratories.php" {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}class="active" aria-current="page"{% endif %}>Laboratories</a>
-            <button class="lab-toggle" aria-expanded="false" aria-controls="lab-menu" aria-label="Show laboratories">⌄</button>
+            <a href="/laboratories.php"
+              {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}
+                class="active" aria-current="page"
+              {% endif %}>
+              Laboratories
+            </a>
+
+            <button class="lab-toggle" aria-expanded="false"
+                    aria-controls="lab-menu" aria-label="Show laboratories">⌄</button>
+
             <div class="dropdown" id="lab-menu">
               <a href="/simulation.php">Engineering Simulation Lab</a>
               <a href="/additive.php">Additive Manufacturing Lab</a>
@@ -33,73 +60,139 @@
             </div>
           </div>
         {% else %}
-          <a href="{{ url }}" {% if current_path == url %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+          <a href="{{ url }}"
+             {% if current_path == url %}class="active" aria-current="page"{% endif %}>
+            {{ label }}
+          </a>
         {% endif %}
       {% endfor %}
     </div>
   </nav>
 </header>
+
 <main id="main">
+
   <section class="certification-banner" aria-label="Joint certification">
     <div class="wrap certification-inner">
       <span class="certification-dot" aria-hidden="true"></span>
       <strong>Joint certification</strong>
-      <span>Government Polytechnic, Kolhapur <b>×</b> Honeywell Automation India Limited</span>
-      <img src="/static/assets/images/honeywell-logo.png" width="139" height="45" alt="Honeywell">
+      <span>
+        Government Polytechnic, Kolhapur
+        <b>×</b> Honeywell Automation India Limited
+      </span>
+      <img src="/static/assets/images/honeywell-logo.png"
+           width="139" height="45" alt="Honeywell">
       <a href="/courses.php#brochures">View course brochures →</a>
     </div>
   </section>
+
   {% block content %}{% endblock %}
+
 </main>
+
+<!-- Visitor Check-In Popup -->
 {% if not visitor_recorded %}
-<div id="visitor-bar" style="position:fixed;bottom:16px;right:16px;z-index:50;max-width:360px;background:#fff;border:1px solid #d7b365;border-top:4px solid #8b2031;border-radius:14px;padding:18px;box-shadow:0 12px 32px rgba(20,8,17,.22);">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-    <strong style="color:#431622;font-size:15px;">Visitor Check-In · COE</strong>
-    <button type="button" id="visitor-close" aria-label="Close" style="border:0;background:transparent;font-size:18px;padding:0 6px;color:#666;">×</button>
+<div id="visitor-bar"
+     style="position:fixed;bottom:16px;right:16px;z-index:50;
+     max-width:360px;background:#fff;border:1px solid #d7b365;
+     border-top:4px solid #8b2031;border-radius:14px;padding:18px;
+     box-shadow:0 12px 32px rgba(20,8,17,.22);">
+
+  <div style="display:flex;justify-content:space-between;
+              align-items:center;margin-bottom:8px;">
+    <strong style="color:#431622;font-size:15px;">
+      Visitor Check-In · COE
+    </strong>
+
+    <button type="button" id="visitor-close" aria-label="Close"
+            style="border:0;background:transparent;font-size:18px;
+            padding:0 6px;color:#666;">×</button>
   </div>
+
   <form id="visitor-form" style="padding:0;border:0;box-shadow:none;background:transparent;">
     {% csrf_token %}
+
     <input type="hidden" name="page_visited" value="{{ current_path }}">
-    <input type="text" name="name" placeholder="Full name" required maxlength="120" style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
-    <input type="tel" name="phone" placeholder="Mobile number" required maxlength="25" style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
-    <select name="interest" style="margin:0 0 10px;padding:9px 11px;font-size:14px;">
+
+    <input type="text" name="name" placeholder="Full name"
+           required maxlength="120"
+           style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
+
+    <input type="tel" name="phone" placeholder="Mobile number"
+           required maxlength="25"
+           style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
+
+    <select name="interest"
+            style="margin:0 0 10px;padding:9px 11px;font-size:14px;">
       <option value="General Visit">General Visit</option>
       <option value="Engineering Simulation">Engineering Simulation Lab</option>
       <option value="Additive Manufacturing">Additive Manufacturing Lab</option>
       <option value="ESDM Lab">ESDM Lab</option>
       <option value="Courses & Training">Courses & Training</option>
     </select>
-    <button type="submit" class="button dark" style="width:100%;padding:10px;">Submit</button>
-    <p id="visitor-status" style="font-size:12px;margin:8px 0 0;color:#8b2031;"></p>
+
+    <button type="submit" class="button dark"
+            style="width:100%;padding:10px;">Submit</button>
+
+    <p id="visitor-status"
+       style="font-size:12px;margin:8px 0 0;color:#8b2031;"></p>
   </form>
 </div>
+
 <script>
 (function(){
   const bar = document.getElementById('visitor-bar');
-  if (!bar || sessionStorage.getItem('coe_visitor_dismissed')) { if (bar) bar.remove(); return; }
+
+  if (!bar || sessionStorage.getItem('coe_visitor_dismissed')) {
+    if (bar) bar.remove();
+    return;
+  }
+
   document.getElementById('visitor-close')?.addEventListener('click', () => {
     sessionStorage.setItem('coe_visitor_dismissed', '1');
     bar.remove();
   });
+
   document.getElementById('visitor-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const res = await fetch('/visitor-checkin/', { method: 'POST', body: new FormData(e.target) });
+
+    const res = await fetch('/visitor-checkin/', {
+      method: 'POST',
+      body: new FormData(e.target)
+    });
+
     const data = await res.json();
+
     if (data.ok) {
       bar.remove();
     } else {
-      document.getElementById('visitor-status').textContent = data.error || 'Invalid input.';
+      document.getElementById('visitor-status').textContent =
+        data.error || 'Invalid input.';
     }
   });
 })();
 </script>
 {% endif %}
+
+
+<!-- Footer -->
 <footer>
+
   <div class="wrap footergrid">
+
     <div>
-      <div class="footeridentity"><span class="footermark" aria-hidden="true">COE</span><strong>Centre of Excellence</strong></div>
-      <p>Digitalization Through Simulation<br>Government Polytechnic, Kolhapur<br>University Road, Vidyanagar, Kolhapur – 416004</p>
+      <div class="footeridentity">
+        <span class="footermark" aria-hidden="true">COE</span>
+        <strong>Centre of Excellence</strong>
+      </div>
+
+      <p>
+        Digitalization Through Simulation<br>
+        Government Polytechnic, Kolhapur<br>
+        University Road, Vidyanagar, Kolhapur – 416004
+      </p>
     </div>
+
     <div>
       <strong>Explore</strong>
       <a href="/courses.php#brochures">Download course brochures</a>
@@ -109,14 +202,57 @@
       <a href="/portal/verify.php">Certificate verification</a>
       <a href="/events.php">News &amp; events</a>
     </div>
+
     <div>
       <strong>Connect</strong>
       <a href="mailto:coegpkolhapur@gmail.com">coegpkolhapur@gmail.com</a>
       <a href="tel:+912312521038">0231-2521038</a>
-      <a href="https://www.gpkolhapur.ac.in" target="_blank" rel="noopener noreferrer">Institute website</a>
+      <a href="https://www.gpkolhapur.ac.in"
+         target="_blank" rel="noopener noreferrer">
+        Institute website
+      </a>
     </div>
+
   </div>
-  <div class="wrap copyright">© {{ current_year }} Centre of Excellence, Government Polytechnic, Kolhapur. All Rights Reserved.<span>Government Polytechnic, Kolhapur | Government of Maharashtra</span></div>
+
+
+  <!-- Website Visitor Counter -->
+  <div class="wrap" style="padding:22px 0;text-align:center;
+                           border-top:1px solid rgba(128,128,128,.2);">
+
+    <div style="display:inline-flex;align-items:center;gap:10px;
+                padding:12px 22px;border:1px solid #d7b365;
+                border-radius:12px;background:rgba(139,32,49,.04);">
+
+      <span style="font-size:24px;" aria-hidden="true">👥</span>
+
+      <div style="text-align:left;">
+        <div style="font-size:12px;color:inherit;opacity:.75;">
+          TOTAL WEBSITE VISITORS
+        </div>
+
+        <strong style="font-size:24px;color:#8b2031;
+                       letter-spacing:2px;">
+          {{ total_visitors|default:0 }}
+        </strong>
+      </div>
+
+    </div>
+
+  </div>
+
+
+  <!-- Copyright -->
+  <div class="wrap copyright">
+    © {{ current_year }} Centre of Excellence, Government Polytechnic, Kolhapur.
+    All Rights Reserved.
+
+    <span>
+      Government Polytechnic, Kolhapur | Government of Maharashtra
+    </span>
+  </div>
+
 </footer>
+
 </body>
 </html>

@@ -23,6 +23,7 @@ MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
+    'portal.visitor_middleware.VisitorCounterMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
@@ -52,7 +53,7 @@ DATABASES = {
         'ENGINE': 'django.db.backends.mysql',
         'NAME': os.environ.get('COE_DB_NAME', 'coe_portal'),
         'USER': os.environ.get('COE_DB_USER', 'root'),
-        'PASSWORD': os.environ.get('COE_DB_PASSWORD', '#vaibhav1101'),
+        'PASSWORD': os.environ.get('COE_DB_PASSWORD', 'root'),
         'HOST': os.environ.get('COE_DB_HOST', '127.0.0.1'),
         'PORT': os.environ.get('COE_DB_PORT', '3306'),
         'OPTIONS': {
