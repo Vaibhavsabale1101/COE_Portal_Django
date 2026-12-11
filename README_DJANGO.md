@@ -24,3 +24,21 @@ Converted 1:1 from `COE_Portal_1.zip` (PHP + MySQL) into **Python Django**, pres
    - **Training Portal Login:** `http://127.0.0.1:8001/portal/login.php`
    - **Admin Credentials:** `coegpkolhapur@gmail.com`
    - **Student Credentials:** `vaibhavsabale1101@gmail.com` / `sachinpukale` and `sujpawer08@gmail.com` / `sachinpukale`
+
+## Fresh Setup After Cloning from GitHub
+
+1. Clone the repository and enter the directory:
+   ```bash
+   git clone https://github.com/Vaibhavsabale1101/COE_Portal_Django.git
+   cd COE_Portal_Django
+   ```
+2. Run the automated database and environment setup script:
+   ```bash
+   COE_DB_PASSWORD='your_mysql_root_password' ./setup.sh
+   ```
+3. Start the Django development server:
+   ```bash
+   source .venv/bin/activate
+   export COE_DB_PASSWORD='your_mysql_root_password'
+   python manage.py runserver 127.0.0.1:8001
+   ```
