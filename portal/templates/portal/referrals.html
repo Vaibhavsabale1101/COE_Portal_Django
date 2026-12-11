@@ -1,108 +1,193 @@
 {% extends "portal/base.html" %}
 {% block content %}
-<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
-  <h2 style="margin-top:0;">Referrals & Discount</h2>
-  <p style="color:#475569;margin-bottom:0;">
-    Active referral discount rate: <strong>{{ discount_pct }}%</strong> ·
-    Each fully paid course enrollment earns <strong>1 single-use referral code</strong> for 1 new student.
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h2 style="margin:0 0 0.35rem 0;">Referrals & Discount</h2>
+  <p style="color:#475569;margin:0;font-size:0.92rem;">
+    Discount rate: <strong>{{ discount_pct }}%</strong> ·
+    Up to <strong>{{ max_referrals }} sequential single-use codes</strong> per paid enrollment (1 active code at a time) ·
+    Admin approval updates status for <strong>both</strong> the original and referred student accounts (payment gateway payout coming in a future update).
   </p>
 </div>
 
 {% if is_admin %}
-<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
-  <h3 style="margin-top:0;">Configure Referral Discount Rate</h3>
-  <form method="post" action="/portal/action.php" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <form method="post" action="/portal/action.php" style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;margin:0;">
     {% csrf_token %}
     <input type="hidden" name="action" value="set_referral_discount">
-    <div>
-      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Discount percentage (%)</label>
-      <input type="number" step="0.01" min="0" max="100" name="discount_pct" value="{{ discount_pct }}" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:140px;">
-    </div>
-    <button type="submit" class="btn btn-primary">Save discount rate</button>
+    <label style="font-size:0.88rem;font-weight:600;margin:0;">Discount %:</label>
+    <input type="number" step="0.01" min="0" max="100" name="discount_pct" value="{{ discount_pct }}" required style="padding:0.4rem 0.6rem;border:1px solid #cbd5e1;border-radius:6px;width:110px;">
+    <button type="submit" class="btn btn-primary" style="padding:0.42rem 0.85rem;">Save discount rate</button>
   </form>
 </div>
 
-<div class="card" style="padding:1.25rem;">
-  <h3 style="margin-top:0;">All Referral & Discount Activity</h3>
-  {% if all_referrals %}
+<div class="card" style="padding:1rem 1.25rem;">
+  <h3 style="margin:0 0 0.75rem 0;">Referred Students by Original Student</h3>
+  {% if referrer_options %}
+  <form method="get" action="/portal/referrals.php" id="referrerFilterForm" style="display:flex;gap:0.65rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:1rem;">
+    <div>
+      <label for="referrerSearchInput" style="display:block;font-size:0.82rem;color:#475569;margin-bottom:0.25rem;">Search original student</label>
+      <input type="text" id="referrerSearchInput" placeholder="Type name or email to filter..." autocomplete="off" style="padding:0.42rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;min-width:220px;">
+    </div>
+    <div>
+      <label for="referrerSelect" style="display:block;font-size:0.82rem;color:#475569;margin-bottom:0.25rem;">Original student</label>
+      <select name="referrer_id" id="referrerSelect" onchange="this.form.submit()" style="padding:0.42rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;min-width:250px;">
+        {% for opt in referrer_options %}
+          <option value="{{ opt.id }}" data-search="{{ opt.name|lower }} {{ opt.email|lower }}" {% if opt.id == selected_referrer_id %}selected{% endif %}>
+            {{ opt.name }} ({{ opt.total_rows }})
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary" style="padding:0.42rem 0.85rem;">Show list</button>
+  </form>
+
+  {% if selected_referrer %}
+  <p style="margin:0 0 0.75rem 0;font-size:0.9rem;color:#334155;">
+    Original student: <strong>{{ selected_referrer.name }}</strong>
+    {% if selected_referrer.email %}<span style="color:#64748b;">({{ selected_referrer.email }})</span>{% endif %}
+  </p>
+  {% endif %}
+
+  {% if student_referrals %}
   <div style="overflow-x:auto;">
-    <table class="table" style="width:100%;border-collapse:collapse;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
       <thead>
         <tr>
-          <th>Code</th>
-          <th>Original Student (Course)</th>
-          <th>Referred Student (Course)</th>
-          <th>Status</th>
-          <th>Discount</th>
-          <th>Approved At</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Referred Student & Course</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Referral Code</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Cert</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Current Status</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Discount</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Action / Approved</th>
         </tr>
       </thead>
       <tbody>
-        {% for r in all_referrals %}
+        {% for r in student_referrals %}
         <tr>
-          <td><code>{{ r.code }}</code></td>
-          <td>{{ r.referrer_name }}<br><small style="color:#64748b;">{{ r.source_course }} ({{ r.source_batch }})</small></td>
-          <td>
+          <td style="padding:0.5rem 0.6rem;">
             {% if r.referred_name %}
-              {{ r.referred_name }}<br><small style="color:#64748b;">{{ r.referred_course }} ({{ r.referred_batch }})</small>
+              <strong>{{ r.referred_name }}</strong> <span style="color:#64748b;">· {{ r.referred_course }} ({{ r.referred_batch }})</span>
             {% else %}
-              <span style="color:#94a3b8;">Not yet claimed</span>
+              <span style="color:#94a3b8;">Not yet claimed by a student</span>
             {% endif %}
           </td>
-          <td><strong>{{ r.status_label }}</strong></td>
-          <td>{{ r.discount_pct }}% ({{ r.discount_inr }})</td>
-          <td>{{ r.approved_at_str|default:"—" }}</td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            <code>{{ r.code }}</code><br><small style="color:#64748b;">From {{ r.source_course }} ({{ r.source_batch }})</small>
+          </td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            {% if not r.referred_name %}
+              <span style="color:#94a3b8;">—</span>
+            {% elif r.has_certificate %}
+              <span style="color:#15803d;font-weight:600;">Issued</span>
+            {% else %}
+              <span style="color:#b45309;">Pending</span>
+            {% endif %}
+          </td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;"><strong>{{ r.status_label }}</strong></td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">{{ r.discount_pct }}% ({{ r.discount_inr }})</td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            {% if r.status == 'pending_approval' %}
+              <form method="post" action="/portal/action.php" style="display:inline-flex;align-items:center;gap:0.4rem;margin:0;">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="approve_referral">
+                <input type="hidden" name="referral_id" value="{{ r.id }}">
+                <label style="display:inline-flex;align-items:center;gap:0.25rem;font-size:0.8rem;cursor:pointer;margin:0;">
+                  <input type="checkbox" required> Select
+                </label>
+                <button type="submit" class="btn btn-primary" style="padding:0.3rem 0.65rem;font-size:0.82rem;">Approve</button>
+              </form>
+            {% elif r.status == 'approved' %}
+              <span style="color:#15803d;font-weight:600;">Approved</span>{% if r.approved_at_str %} <span style="color:#64748b;font-size:0.8rem;">({{ r.approved_at_str }})</span>{% endif %}
+            {% else %}
+              —
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
+  <p style="color:#64748b;margin:0;">No referral records found for this original student.</p>
+  {% endif %}
+  {% else %}
   <p style="color:#64748b;margin:0;">No referral codes generated yet. Codes generate automatically once a student completes full course payment.</p>
   {% endif %}
 </div>
 
+<script>
+(function() {
+  const searchInput = document.getElementById('referrerSearchInput');
+  const selectEl = document.getElementById('referrerSelect');
+  if (!searchInput || !selectEl) return;
+  const allOptions = Array.from(selectEl.options).map(opt => ({
+    value: opt.value,
+    text: opt.textContent,
+    search: (opt.dataset.search || opt.textContent).toLowerCase(),
+    selected: opt.selected
+  }));
+  searchInput.addEventListener('input', function() {
+    const q = this.value.trim().toLowerCase();
+    const currentVal = selectEl.value;
+    const matches = q ? allOptions.filter(o => o.search.includes(q)) : allOptions;
+    selectEl.innerHTML = '';
+    if (!matches.length) {
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = 'No matching original student';
+      selectEl.appendChild(noneOpt);
+      return;
+    }
+    matches.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.value;
+      opt.textContent = m.text;
+      if (m.value === currentVal) opt.selected = true;
+      selectEl.appendChild(opt);
+    });
+    if (!Array.from(selectEl.options).some(o => o.selected)) {
+      selectEl.options[0].selected = true;
+    }
+  });
+})();
+</script>
+
 {% else %}
-<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
-  <h3 style="margin-top:0;">My Earned Referral Codes (1 Code per Completed Course)</h3>
-  <p style="color:#475569;font-size:0.9rem;">Each code is generated after full registration & payment and becomes permanently inactive once used by 1 referred student.</p>
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h3 style="margin:0 0 0.4rem 0;">My Referral Codes (Up to {{ max_referrals }} per Paid Course, 1 Active at a Time)</h3>
+  <p style="color:#475569;font-size:0.88rem;margin:0 0 0.75rem 0;">Each code works for 1 new student and locks once used; a new code generates automatically up to {{ max_referrals }} referrals per paid enrollment.</p>
   {% if my_codes %}
   <div style="overflow-x:auto;">
-    <table class="table" style="width:100%;border-collapse:collapse;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
       <thead>
         <tr>
-          <th>Earned From Course</th>
-          <th>Referral Code</th>
-          <th>Referred Student</th>
-          <th>Status</th>
-          <th>Action</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Source Course</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Referral Code</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Referred Student</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Status</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">My Discount</th>
         </tr>
       </thead>
       <tbody>
         {% for c in my_codes %}
         <tr>
-          <td>{{ c.source_course }} ({{ c.source_batch }})</td>
-          <td><code>{{ c.code }}</code></td>
-          <td>
+          <td style="padding:0.5rem 0.6rem;">{{ c.source_course }} ({{ c.source_batch }})</td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;"><code>{{ c.code }}</code></td>
+          <td style="padding:0.5rem 0.6rem;">
             {% if c.referred_name %}
-              {{ c.referred_name }}<br><small style="color:#64748b;">{{ c.referred_course }}</small>
+              {{ c.referred_name }} <span style="color:#64748b;">· {{ c.referred_course }}</span>
             {% else %}
               <span style="color:#94a3b8;">Unused (available for 1 student)</span>
             {% endif %}
           </td>
-          <td><strong>{{ c.status_label }}</strong></td>
-          <td>
-            {% if c.status == 'pending_approval' %}
-            <form method="post" action="/portal/action.php" style="margin:0;">
-              {% csrf_token %}
-              <input type="hidden" name="action" value="approve_referral">
-              <input type="hidden" name="referral_id" value="{{ c.id }}">
-              <button type="submit" class="btn btn-primary">Approve Discount ({{ c.discount_pct }}%)</button>
-            </form>
-            {% elif c.status == 'approved' %}
-              <span style="color:#15803d;">Approved & Used ({{ c.discount_inr }})</span>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;"><strong>{{ c.status_label }}</strong></td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            {% if c.status == 'approved' %}
+              <span style="color:#15803d;font-weight:600;">Approved ({{ c.discount_inr }})</span>
+            {% elif c.status == 'pending_approval' %}
+              <span style="color:#b45309;">Pending ({{ c.discount_inr }})</span>
             {% else %}
-              <span style="color:#64748b;">Share code with 1 new student</span>
+              <span style="color:#64748b;">{{ c.discount_inr }}</span>
             {% endif %}
           </td>
         </tr>
@@ -116,9 +201,9 @@
 </div>
 
 {% if unreferred_enrollments %}
-<div class="card" style="padding:1.25rem;margin-bottom:1.25rem;">
-  <h3 style="margin-top:0;">Apply a Referral Code to Your Enrollment</h3>
-  <form method="post" action="/portal/action.php" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h3 style="margin:0 0 0.6rem 0;">Apply a Referral Code to Your Enrollment</h3>
+  <form method="post" action="/portal/action.php" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;margin:0;">
     {% csrf_token %}
     <input type="hidden" name="action" value="redeem_referral">
     <div>
@@ -133,40 +218,38 @@
       <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Referral code</label>
       <input type="text" name="referral_code" placeholder="COE-R1-XXXXXX" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;text-transform:uppercase;">
     </div>
-    <button type="submit" class="btn btn-primary">Submit Code for Approval</button>
+    <button type="submit" class="btn btn-primary">Apply Referral Code</button>
   </form>
 </div>
 {% endif %}
 
-<div class="card" style="padding:1.25rem;">
-  <h3 style="margin-top:0;">Discounts I Claimed Using a Referral Code</h3>
+<div class="card" style="padding:1rem 1.25rem;">
+  <h3 style="margin:0 0 0.6rem 0;">Referral Codes I Used</h3>
   {% if my_claimed %}
   <div style="overflow-x:auto;">
-    <table class="table" style="width:100%;border-collapse:collapse;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
       <thead>
         <tr>
-          <th>Code Used</th>
-          <th>Referred By</th>
-          <th>My Course</th>
-          <th>Discount</th>
-          <th>Approval Status</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Code Used</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Referred By</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">My Course</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Status</th>
         </tr>
       </thead>
       <tbody>
         {% for m in my_claimed %}
         <tr>
-          <td><code>{{ m.code }}</code></td>
-          <td>{{ m.referrer_name }}</td>
-          <td>{{ m.referred_course }} ({{ m.referred_batch }})</td>
-          <td>{{ m.discount_pct }}% ({{ m.discount_inr }})</td>
-          <td><strong>{{ m.status_label }}</strong></td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;"><code>{{ m.code }}</code></td>
+          <td style="padding:0.5rem 0.6rem;">{{ m.referrer_name }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ m.referred_course }} ({{ m.referred_batch }})</td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;"><strong>{{ m.status_label }}</strong></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p style="color:#64748b;margin:0;">You have not claimed any referral discount yet.</p>
+  <p style="color:#64748b;margin:0;">You have not used any referral code yet.</p>
   {% endif %}
 </div>
 {% endif %}
