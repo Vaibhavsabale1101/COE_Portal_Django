@@ -1,5 +1,6 @@
 
-{% load static %}<!doctype html>
+{% load static %}
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -17,42 +18,32 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="institution">
-  <div class="wrap">
-    Government Polytechnic, Kolhapur
-    <span>First Autonomous Institute of Government of Maharashtra</span>
-  </div>
+    <div class="wrap">
+        Government Polytechnic, Kolhapur
+        <span>First Autonomous Institute of Government of Maharashtra</span>
+    </div>
 </div>
 
 <header>
-  <div class="wrap brandrow">
-    <a class="brand" href="/">
-      <img class="institute-logo" src="/static/assets/images/gpk-logo.png"
-           width="76" height="76" alt="Government Polytechnic Kolhapur logo">
-      <span>
-        Centre of Excellence
-        <small>Digitalization Through Simulation</small>
-      </span>
-    </a>
+    <div class="wrap brandrow">
 
-    <a class="headercontact" href="/portal/catalog.php">Course registration</a>
-    <button class="menu-toggle" aria-controls="navigation" aria-expanded="false">Menu</button>
-  </div>
+        <a class="brand" href="/">
+            <img class="institute-logo"
+                 src="/static/assets/images/gpk-logo.png"
+                 width="76" height="76"
+                 alt="Government Polytechnic Kolhapur logo">
 
-  <nav id="navigation" aria-label="Main navigation">
-    <div class="wrap navlinks">
-        {% for url, label in public_nav %}
-            {% if url == '/laboratories.php' %}
-                <div class="navgroup">
-                    <a href="/laboratories.php"
-                       {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}
-                       class="active" aria-current="page"
-                       {% endif %}>
-                        Laboratories
-                    </a>
+            <span>
+                Centre of Excellence
+                <small>Digitalization Through Simulation</small>
+            </span>
+        </a>
 
-                    <button class="lab-toggle" aria-expanded="false"
-                            aria-controls="lab-menu" aria-label="Show laboratories">⌄</button>
+        <a class="headercontact" href="/portal/catalog.php">
+            Course registration
+        </a>
 
+<<<<<<< Updated upstream
                     <div class="dropdown" id="lab-menu">
                         <a href="/simulation.php">Engineering Simulation Lab</a>
                         <a href="/additive.php">Additive Manufacturing Lab</a>
@@ -87,192 +78,361 @@
                 <a href="/portal/login.php?portal=trainer">Trainer Login</a>
             </div>
         </div>
+=======
+        <button class="menu-toggle"
+                type="button"
+                aria-controls="navigation"
+                aria-expanded="false">
+            Menu
+        </button>
+>>>>>>> Stashed changes
 
     </div>
-</nav>
+
+    <nav id="navigation" aria-label="Main navigation">
+        <div class="wrap navlinks">
+
+            {% for url, label in public_nav %}
+
+                {% if url == '/laboratories.php' %}
+
+                    <!-- LABORATORIES DROPDOWN -->
+                    <div class="navgroup">
+
+                        <a href="/laboratories.php"
+                           class="dropdown-trigger{% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %} active{% endif %}"
+                           {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}
+                           aria-current="page"
+                           {% endif %}>
+                            Laboratories
+                        </a>
+
+                        <button class="lab-toggle"
+                                type="button"
+                                aria-expanded="false"
+                                aria-controls="lab-menu"
+                                aria-label="Show laboratories">
+                            ⌄
+                        </button>
+
+                        <div class="dropdown" id="lab-menu">
+                            <a href="/simulation.php">
+                                Engineering Simulation Lab
+                            </a>
+
+                            <a href="/additive.php">
+                                Additive Manufacturing Lab
+                            </a>
+
+                            <a href="/esdm.php">
+                                ESDM Lab
+                            </a>
+                        </div>
+
+                    </div>
+
+                {% else %}
+
+                    <a href="{{ url }}"
+                       {% if current_path == url %}
+                       class="active" aria-current="page"
+                       {% endif %}>
+                        {{ label }}
+                    </a>
+
+                {% endif %}
+
+            {% endfor %}
+
+
+            <!-- LOGIN / PORTAL ACCESS DROPDOWN -->
+            <div class="navgroup">
+
+                <a href="/portal/login.php"
+                   class="dropdown-trigger{% if current_path == '/portal/login.php' %} active{% endif %}"
+                   {% if current_path == '/portal/login.php' %}
+                   aria-current="page"
+                   {% endif %}>
+                    Login / Portal Access
+                </a>
+
+                <button class="lab-toggle"
+                        type="button"
+                        aria-expanded="false"
+                        aria-controls="portal-menu"
+                        aria-label="Show portal login options">
+                    ⌄
+                </button>
+
+                <div class="dropdown" id="portal-menu">
+
+                    <a href="/portal/login.php?portal=admin">
+                        Admin Login
+                    </a>
+
+                    <a href="/portal/login.php?portal=student">
+                        Student Login
+                    </a>
+
+                </div>
+
+            </div>
+
+        </div>
+    </nav>
 </header>
+
 
 <main id="main">
 
-  <section class="certification-banner" aria-label="Joint certification">
-    <div class="wrap certification-inner">
-      <span class="certification-dot" aria-hidden="true"></span>
-      <strong>Joint certification</strong>
-      <span>
-        Government Polytechnic, Kolhapur
-        <b>×</b> Honeywell Automation India Limited
-      </span>
-      <img src="/static/assets/images/honeywell-logo.png"
-           width="139" height="45" alt="Honeywell">
-      <a href="/courses.php#brochures">View course brochures →</a>
-    </div>
-  </section>
+    <section class="certification-banner" aria-label="Joint certification">
 
-  {% block content %}{% endblock %}
+        <div class="wrap certification-inner">
+
+            <span class="certification-dot" aria-hidden="true"></span>
+
+            <strong>Joint certification</strong>
+
+            <span>
+                Government Polytechnic, Kolhapur
+                <b>×</b> Honeywell Automation India Limited
+            </span>
+
+            <img src="/static/assets/images/honeywell-logo.png"
+                 width="139" height="45"
+                 alt="Honeywell">
+
+            <a href="/courses.php#brochures">
+                View course brochures →
+            </a>
+
+        </div>
+
+    </section>
+
+    {% block content %}{% endblock %}
 
 </main>
 
-<!-- Visitor Check-In Popup -->
+
+<!-- VISITOR CHECK-IN POPUP -->
+
 {% if not visitor_recorded %}
+
 <div id="visitor-bar"
      style="position:fixed;bottom:16px;right:16px;z-index:50;
      max-width:360px;background:#fff;border:1px solid #d7b365;
      border-top:4px solid #8b2031;border-radius:14px;padding:18px;
      box-shadow:0 12px 32px rgba(20,8,17,.22);">
 
-  <div style="display:flex;justify-content:space-between;
-              align-items:center;margin-bottom:8px;">
-    <strong style="color:#431622;font-size:15px;">
-      Visitor Check-In · COE
-    </strong>
+    <div style="display:flex;justify-content:space-between;
+                align-items:center;margin-bottom:8px;">
 
-    <button type="button" id="visitor-close" aria-label="Close"
-            style="border:0;background:transparent;font-size:18px;
-            padding:0 6px;color:#666;">×</button>
-  </div>
+        <strong style="color:#431622;font-size:15px;">
+            Visitor Check-In · COE
+        </strong>
 
-  <form id="visitor-form" style="padding:0;border:0;box-shadow:none;background:transparent;">
-    {% csrf_token %}
+        <button type="button"
+                id="visitor-close"
+                aria-label="Close"
+                style="border:0;background:transparent;font-size:18px;
+                padding:0 6px;color:#666;">
+            ×
+        </button>
 
-    <input type="hidden" name="page_visited" value="{{ current_path }}">
+    </div>
 
-    <input type="text" name="name" placeholder="Full name"
-           required maxlength="120"
-           style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
+    <form id="visitor-form"
+          style="padding:0;border:0;box-shadow:none;background:transparent;">
 
-    <input type="tel" name="phone" placeholder="Mobile number"
-           required maxlength="25"
-           style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
+        {% csrf_token %}
 
-    <select name="interest"
-            style="margin:0 0 10px;padding:9px 11px;font-size:14px;">
-      <option value="General Visit">General Visit</option>
-      <option value="Engineering Simulation">Engineering Simulation Lab</option>
-      <option value="Additive Manufacturing">Additive Manufacturing Lab</option>
-      <option value="ESDM Lab">ESDM Lab</option>
-      <option value="Courses & Training">Courses & Training</option>
-    </select>
+        <input type="hidden"
+               name="page_visited"
+               value="{{ current_path }}">
 
-    <button type="submit" class="button dark"
-            style="width:100%;padding:10px;">Submit</button>
+        <input type="text"
+               name="name"
+               placeholder="Full name"
+               required
+               maxlength="120"
+               style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
 
-    <p id="visitor-status"
-       style="font-size:12px;margin:8px 0 0;color:#8b2031;"></p>
-  </form>
+        <input type="tel"
+               name="phone"
+               placeholder="Mobile number"
+               required
+               maxlength="25"
+               style="margin:0 0 8px;padding:9px 11px;font-size:14px;">
+
+        <select name="interest"
+                style="margin:0 0 10px;padding:9px 11px;font-size:14px;">
+
+            <option value="General Visit">General Visit</option>
+            <option value="Engineering Simulation">Engineering Simulation Lab</option>
+            <option value="Additive Manufacturing">Additive Manufacturing Lab</option>
+            <option value="ESDM Lab">ESDM Lab</option>
+            <option value="Courses & Training">Courses & Training</option>
+
+        </select>
+
+        <button type="submit"
+                class="button dark"
+                style="width:100%;padding:10px;">
+            Submit
+        </button>
+
+        <p id="visitor-status"
+           style="font-size:12px;margin:8px 0 0;color:#8b2031;">
+        </p>
+
+    </form>
+
 </div>
 
+
 <script>
-(function(){
-  const bar = document.getElementById('visitor-bar');
+(function () {
 
-  if (!bar || sessionStorage.getItem('coe_visitor_dismissed')) {
-    if (bar) bar.remove();
-    return;
-  }
+    const bar = document.getElementById('visitor-bar');
 
-  document.getElementById('visitor-close')?.addEventListener('click', () => {
-    sessionStorage.setItem('coe_visitor_dismissed', '1');
-    bar.remove();
-  });
+    if (!bar || sessionStorage.getItem('coe_visitor_dismissed')) {
+        if (bar) bar.remove();
+        return;
+    }
 
-  document.getElementById('visitor-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    const res = await fetch('/visitor-checkin/', {
-      method: 'POST',
-      body: new FormData(e.target)
+    document.getElementById('visitor-close')?.addEventListener('click', () => {
+        sessionStorage.setItem('coe_visitor_dismissed', '1');
+        bar.remove();
     });
 
-    const data = await res.json();
+    document.getElementById('visitor-form')?.addEventListener('submit', async (e) => {
 
-    if (data.ok) {
-      bar.remove();
-    } else {
-      document.getElementById('visitor-status').textContent =
-        data.error || 'Invalid input.';
-    }
-  });
+        e.preventDefault();
+
+        const res = await fetch('/visitor-checkin/', {
+            method: 'POST',
+            body: new FormData(e.target)
+        });
+
+        const data = await res.json();
+
+        if (data.ok) {
+            bar.remove();
+        } else {
+            document.getElementById('visitor-status').textContent =
+                data.error || 'Invalid input.';
+        }
+
+    });
+
 })();
 </script>
+
 {% endif %}
 
 
-<!-- Footer -->
+<!-- FOOTER -->
+
 <footer>
 
-  <div class="wrap footergrid">
+    <div class="wrap footergrid">
 
-    <div>
-      <div class="footeridentity">
-        <span class="footermark" aria-hidden="true">COE</span>
-        <strong>Centre of Excellence</strong>
-      </div>
+        <div>
 
-      <p>
-        Digitalization Through Simulation<br>
-        Government Polytechnic, Kolhapur<br>
-        University Road, Vidyanagar, Kolhapur – 416004
-      </p>
-    </div>
+            <div class="footeridentity">
+                <span class="footermark" aria-hidden="true">COE</span>
+                <strong>Centre of Excellence</strong>
+            </div>
 
-    <div>
-      <strong>Explore</strong>
-      <a href="/courses.php#brochures">Download course brochures</a>
-      <a href="/laboratories.php">Our laboratories</a>
-      <a href="/courses.php">Courses &amp; training</a>
-      <a href="/portal/catalog.php">Register for a course</a>
-      <a href="/portal/verify.php">Certificate verification</a>
-      <a href="/events.php">News &amp; events</a>
-    </div>
+            <p>
+                Digitalization Through Simulation<br>
+                Government Polytechnic, Kolhapur<br>
+                University Road, Vidyanagar, Kolhapur – 416004
+            </p>
 
-    <div>
-      <strong>Connect</strong>
-      <a href="mailto:coegpkolhapur@gmail.com">coegpkolhapur@gmail.com</a>
-      <a href="tel:+912312521038">0231-2521038</a>
-      <a href="https://www.gpkolhapur.ac.in"
-         target="_blank" rel="noopener noreferrer">
-        Institute website
-      </a>
-    </div>
-
-  </div>
-
-
-  <!-- Website Visitor Counter -->
-  <div class="wrap" style="padding:22px 0;text-align:center;
-                           border-top:1px solid rgba(128,128,128,.2);">
-
-    <div style="display:inline-flex;align-items:center;gap:10px;
-                padding:12px 22px;border:1px solid #d7b365;
-                border-radius:12px;background:rgba(139,32,49,.04);">
-
-      <span style="font-size:24px;" aria-hidden="true">👥</span>
-
-      <div style="text-align:left;">
-        <div style="font-size:12px;color:inherit;opacity:.75;">
-          TOTAL WEBSITE VISITORS
         </div>
 
-        <strong style="font-size:24px;color:#8b2031;
-                       letter-spacing:2px;">
-          {{ total_visitors|default:0 }}
-        </strong>
-      </div>
+
+        <div>
+
+            <strong>Explore</strong>
+
+            <a href="/courses.php#brochures">Download course brochures</a>
+            <a href="/laboratories.php">Our laboratories</a>
+            <a href="/courses.php">Courses &amp; training</a>
+            <a href="/portal/catalog.php">Register for a course</a>
+            <a href="/portal/verify.php">Certificate verification</a>
+            <a href="/events.php">News &amp; events</a>
+
+        </div>
+
+
+        <div>
+
+            <strong>Connect</strong>
+
+            <a href="mailto:coegpkolhapur@gmail.com">
+                coegpkolhapur@gmail.com
+            </a>
+
+            <a href="tel:+912312521038">
+                0231-2521038
+            </a>
+
+            <a href="https://www.gpkolhapur.ac.in"
+               target="_blank"
+               rel="noopener noreferrer">
+                Institute website
+            </a>
+
+        </div>
 
     </div>
 
-  </div>
+
+    <!-- WEBSITE VISITOR COUNTER -->
+
+    <div class="wrap"
+         style="padding:22px 0;text-align:center;
+         border-top:1px solid rgba(128,128,128,.2);">
+
+        <div style="display:inline-flex;align-items:center;gap:10px;
+                    padding:12px 22px;border:1px solid #d7b365;
+                    border-radius:12px;background:rgba(139,32,49,.04);">
+
+            <span style="font-size:24px;" aria-hidden="true">👥</span>
+
+            <div style="text-align:left;">
+
+                <div style="font-size:12px;color:inherit;opacity:.75;">
+                    TOTAL WEBSITE VISITORS
+                </div>
+
+                <strong style="font-size:24px;color:#8b2031;
+                               letter-spacing:2px;">
+                    {{ total_visitors|default:0 }}
+                </strong>
+
+            </div>
+
+        </div>
+
+    </div>
 
 
-  <!-- Copyright -->
-  <div class="wrap copyright">
-    © {{ current_year }} Centre of Excellence, Government Polytechnic, Kolhapur.
-    All Rights Reserved.
+    <!-- COPYRIGHT -->
 
-    <span>
-      Government Polytechnic, Kolhapur | Government of Maharashtra
-    </span>
-  </div>
+    <div class="wrap copyright">
+
+        © {{ current_year }} Centre of Excellence, Government Polytechnic, Kolhapur.
+        All Rights Reserved.
+
+        <span>
+            Government Polytechnic, Kolhapur | Government of Maharashtra
+        </span>
+
+    </div>
 
 </footer>
 

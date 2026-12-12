@@ -23,3 +23,213 @@ form{background:#fff;padding:30px;border:1px solid #d8e5ed;border-radius:16px;bo
 
 @font-face{font-family:COESans;src:url(fonts/coe-sans.woff) format("woff");font-weight:400;font-display:swap}@font-face{font-family:COESans;src:url(fonts/coe-sans-bold.woff) format("woff");font-weight:600 900;font-display:swap}body,h1,h2,h3,.brand{font-family:COESans,"Segoe UI",Arial,sans-serif}
 @media(min-width:1101px){.navlinks{flex-wrap:nowrap}.navlinks>a,.navgroup>a{font-size:12px;padding:12px 7px;white-space:nowrap}}.hero{border-bottom-color:#c9a258!important}.section h2:after{background:#a8374b!important}.cta{background:linear-gradient(100deg,#3c2137,#8a3448)!important}
+
+
+/* ========================================
+   MOBILE NAVIGATION DROPDOWN FIX
+======================================== */
+
+@media (max-width: 1100px) {
+
+    nav {
+        width: 100%;
+    }
+
+    nav.open {
+        display: block;
+    }
+
+    .navlinks {
+        display: grid;
+        grid-template-columns: 1fr;
+        width: 100%;
+    }
+
+    .navgroup {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .navgroup > .dropdown-trigger {
+        flex: 1;
+        min-width: 0;
+        display: block;
+        text-align: left;
+    }
+
+    .navgroup > .lab-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+        cursor: pointer;
+    }
+
+    .navgroup > .dropdown {
+        display: none;
+        position: static;
+        flex: 0 0 100%;
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        padding: 8px 12px 12px 20px;
+        box-shadow: none;
+        border: 0;
+        border-radius: 0;
+        background: #f3f8fc;
+    }
+
+    .navgroup.expanded > .dropdown {
+        display: block !important;
+    }
+
+    .dropdown a {
+        display: block;
+        padding: 13px 12px;
+        border-bottom: 1px solid #dce7ef;
+        white-space: normal;
+    }
+
+    .dropdown a:last-child {
+        border-bottom: 0;
+    }
+
+}
+
+
+/* ========================================
+   FINAL MOBILE NAVIGATION FIX
+======================================== */
+
+@media screen and (max-width: 1100px) {
+
+    header nav#navigation.open {
+        display: block !important;
+        width: 100%;
+    }
+
+    header nav#navigation .navlinks {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        width: 100%;
+        gap: 0;
+    }
+
+    header nav#navigation .navgroup {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: center;
+        width: 100%;
+        position: relative;
+    }
+
+    header nav#navigation .navgroup > .dropdown-trigger {
+        flex: 1 1 0;
+        min-width: 0;
+        display: block;
+        padding: 14px 12px;
+    }
+
+    header nav#navigation .navgroup > .lab-toggle {
+        display: flex !important;
+        flex: 0 0 48px;
+        justify-content: center;
+        align-items: center;
+        min-height: 48px;
+        cursor: pointer;
+        color: white;
+        position: relative;
+        z-index: 2;
+    }
+
+    header nav#navigation .navgroup > .dropdown {
+        display: none !important;
+        position: static !important;
+        flex: 0 0 100% !important;
+        width: 100% !important;
+        max-width: 100%;
+        margin: 0 !important;
+        padding: 8px 12px !important;
+        background: #fff !important;
+        box-shadow: none !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+    }
+
+    header nav#navigation .navgroup.expanded > .dropdown {
+        display: block !important;
+    }
+
+    header nav#navigation .dropdown a {
+        display: block;
+        width: 100%;
+        padding: 13px 15px;
+        color: #431622 !important;
+        border-bottom: 1px solid #eadfe0;
+        white-space: normal;
+    }
+
+    header nav#navigation .dropdown a:last-child {
+        border-bottom: none;
+    }
+
+}
+
+
+/* Mobile dropdown: hide arrow and use text as toggle */
+
+@media (max-width: 1100px) {
+
+    .navgroup > .lab-toggle {
+        display: none !important;
+    }
+
+    .navgroup > .dropdown-trigger {
+        width: 100%;
+        cursor: pointer;
+    }
+
+}
+
+
+/* MOBILE: TEXT ITSELF IS THE DROPDOWN BUTTON */
+
+@media screen and (max-width: 1100px) {
+
+    /* Hide dropdown arrows */
+    #navigation .navgroup > .lab-toggle {
+        display: none !important;
+    }
+
+    /* Make the complete title clickable */
+    #navigation .navgroup > .dropdown-trigger {
+        display: block !important;
+        width: 100%;
+        flex: 1 1 100%;
+        cursor: pointer;
+        text-decoration: none;
+    }
+
+    /* Dropdown appears below the title */
+    #navigation .navgroup > .dropdown {
+        display: none;
+        position: static !important;
+        width: 100% !important;
+        flex: 0 0 100%;
+        margin: 0;
+        box-shadow: none !important;
+        border-radius: 0;
+        background: #fff;
+    }
+
+    #navigation .navgroup.expanded > .dropdown {
+        display: block !important;
+    }
+
+}
+
