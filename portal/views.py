@@ -153,38 +153,108 @@ def portal_setup(request):
 def portal_login(request):
     if current_user(request):
         return redirect('/portal/')
+
+    portal_type = str(request.GET.get('portal', '')).strip().lower()
     error = ''
+
+    if portal_type not in ('', 'admin', 'student'):
+        error = 'Invalid portal selection.'
+        portal_type = ''
+
     if request.method == 'POST':
         try:
+            portal_type = str(
+                request.POST.get('portal', portal_type)
+            ).strip().lower()
+
+            if portal_type not in ('', 'admin', 'student'):
+                raise ValueError('Invalid portal selection.')
+
             email = inp(request.POST, 'email', 190).lower()
             ip = request.META.get('REMOTE_ADDR', '')
             key = sha256_hex(f"{ip}|{email}")
-            attempt = one('SELECT * FROM coe_login_attempts WHERE attempt_key = %s', [key])
+
+            attempt = one(
+                'SELECT * FROM coe_login_attempts WHERE attempt_key = %s',
+                [key],
+            )
+
             now_dt = datetime.datetime.now()
+
             if attempt and attempt['blocked_until'] and attempt['blocked_until'] > now_dt:
-                raise ValueError('Too many attempts. Try again after 15 minutes.')
-            u = one('SELECT * FROM coe_users WHERE email = %s', [email])
+                raise ValueError(
+                    'Too many attempts. Try again after 15 minutes.'
+                )
+
+            u = one(
+                'SELECT * FROM coe_users WHERE email = %s',
+                [email],
+            )
+
             pw = str(request.POST.get('password', ''))
+
             if not u or not verify_password(pw, u['password_hash']):
                 execute(
-                    "INSERT INTO coe_login_attempts(attempt_key, failures, updated_at) VALUES(%s, 1, NOW()) ON DUPLICATE KEY UPDATE failures = IF(updated_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE), 1, failures + 1), updated_at = NOW()",
+                    "INSERT INTO coe_login_attempts(attempt_key, failures, updated_at) "
+                    "VALUES(%s, 1, NOW()) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "failures = IF(updated_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE), "
+                    "1, failures + 1), updated_at = NOW()",
                     [key],
                 )
+
                 execute(
-                    'UPDATE coe_login_attempts SET blocked_until = DATE_ADD(NOW(), INTERVAL 15 MINUTE) WHERE attempt_key = %s AND failures >= 5',
+                    'UPDATE coe_login_attempts '
+                    'SET blocked_until = DATE_ADD(NOW(), INTERVAL 15 MINUTE) '
+                    'WHERE attempt_key = %s AND failures >= 5',
                     [key],
                 )
+
                 raise ValueError('Email or password is incorrect.')
-            execute('DELETE FROM coe_login_attempts WHERE attempt_key = %s', [key])
+
+            if portal_type == 'admin' and u['role'] != 'admin':
+                raise ValueError(
+                    'This account does not have Admin access.'
+                )
+
+            if portal_type == 'student' and u['role'] == 'admin':
+                raise ValueError(
+                    'Please use the Admin Portal to sign in.'
+                )
+
+            execute(
+                'DELETE FROM coe_login_attempts WHERE attempt_key = %s',
+                [key],
+            )
+
             request.session.cycle_key()
             request.session['uid'] = int(u['id'])
-            request.session['auth_hash'] = sha256_hex(u['password_hash'])
+            request.session['auth_hash'] = sha256_hex(
+                u['password_hash']
+            )
+
             return redirect('/portal/')
+
         except ValueError as e:
             error = str(e)
+
         except Exception:
-            error = 'Sign-in is temporarily unavailable. Contact the COE office.'
-    return render(request, 'portal/login.html', {'page_title': 'Sign in', 'error': error})
+            error = (
+                'Sign-in is temporarily unavailable. '
+                'Contact the COE office.'
+            )
+
+    return render(
+        request,
+        'portal/login.html',
+        {
+            'page_title': 'Sign in',
+            'error': error,
+            'portal_type': portal_type,
+        },
+    )
+
+
 
 
 def portal_signup(request):

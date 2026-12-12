@@ -40,34 +40,55 @@
 
   <nav id="navigation" aria-label="Main navigation">
     <div class="wrap navlinks">
-      {% for url, label in public_nav %}
-        {% if url == '/laboratories.php' %}
-          <div class="navgroup">
-            <a href="/laboratories.php"
-              {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}
-                class="active" aria-current="page"
-              {% endif %}>
-              Laboratories
+        {% for url, label in public_nav %}
+            {% if url == '/laboratories.php' %}
+                <div class="navgroup">
+                    <a href="/laboratories.php"
+                       {% if current_path == '/laboratories.php' or current_path == '/simulation.php' or current_path == '/additive.php' or current_path == '/esdm.php' %}
+                       class="active" aria-current="page"
+                       {% endif %}>
+                        Laboratories
+                    </a>
+
+                    <button class="lab-toggle" aria-expanded="false"
+                            aria-controls="lab-menu" aria-label="Show laboratories">⌄</button>
+
+                    <div class="dropdown" id="lab-menu">
+                        <a href="/simulation.php">Engineering Simulation Lab</a>
+                        <a href="/additive.php">Additive Manufacturing Lab</a>
+                        <a href="/esdm.php">ESDM Lab</a>
+                    </div>
+                </div>
+            {% else %}
+                <a href="{{ url }}"
+                   {% if current_path == url %}class="active" aria-current="page"{% endif %}>
+                    {{ label }}
+                </a>
+            {% endif %}
+        {% endfor %}
+
+        <!-- LOGIN / PORTAL ACCESS -->
+        <div class="navgroup">
+            <a href="/portal/login.php"
+               {% if current_path == '/portal/login.php' %}
+               class="active" aria-current="page"
+               {% endif %}>
+                Login / Portal Access
             </a>
 
-            <button class="lab-toggle" aria-expanded="false"
-                    aria-controls="lab-menu" aria-label="Show laboratories">⌄</button>
+            <button class="lab-toggle"
+                    aria-expanded="false"
+                    aria-controls="portal-menu"
+                    aria-label="Show portal login options">⌄</button>
 
-            <div class="dropdown" id="lab-menu">
-              <a href="/simulation.php">Engineering Simulation Lab</a>
-              <a href="/additive.php">Additive Manufacturing Lab</a>
-              <a href="/esdm.php">ESDM Lab</a>
+            <div class="dropdown" id="portal-menu">
+                <a href="/portal/login.php?portal=admin">Admin Login</a>
+                <a href="/portal/login.php?portal=student">Student Login</a>
             </div>
-          </div>
-        {% else %}
-          <a href="{{ url }}"
-             {% if current_path == url %}class="active" aria-current="page"{% endif %}>
-            {{ label }}
-          </a>
-        {% endif %}
-      {% endfor %}
+        </div>
+
     </div>
-  </nav>
+</nav>
 </header>
 
 <main id="main">
