@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS `coe_audit` (
   `detail` varchar(1000) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS `coe_course_referrals` (
   CONSTRAINT `fk_ref_referred_user` FOREIGN KEY (`referred_user_id`) REFERENCES `coe_users` (`id`),
   CONSTRAINT `fk_ref_referrer` FOREIGN KEY (`referrer_user_id`) REFERENCES `coe_users` (`id`),
   CONSTRAINT `fk_ref_src_enroll` FOREIGN KEY (`source_enrollment_id`) REFERENCES `coe_enrollments` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS `coe_enrollments` (
   KEY `batch_id` (`batch_id`),
   CONSTRAINT `coe_enrollments_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `coe_users` (`id`),
   CONSTRAINT `coe_enrollments_ibfk_2` FOREIGN KEY (`batch_id`) REFERENCES `coe_batches` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS `coe_payments` (
   KEY `recorded_by` (`recorded_by`),
   CONSTRAINT `coe_payments_ibfk_1` FOREIGN KEY (`enrollment_id`) REFERENCES `coe_enrollments` (`id`),
   CONSTRAINT `coe_payments_ibfk_2` FOREIGN KEY (`recorded_by`) REFERENCES `coe_users` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -262,7 +262,7 @@ CREATE TABLE IF NOT EXISTS `coe_users` (
   `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
   `email` varchar(190) COLLATE utf8mb4_unicode_ci NOT NULL,
   `password_hash` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `role` enum('admin','student') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'student',
+  `role` enum('admin','trainer','student') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'student',
   `phone` varchar(25) COLLATE utf8mb4_unicode_ci NOT NULL,
   `institute` varchar(190) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   `qualification` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
@@ -270,7 +270,7 @@ CREATE TABLE IF NOT EXISTS `coe_users` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`)
-) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

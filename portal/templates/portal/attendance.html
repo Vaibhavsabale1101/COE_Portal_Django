@@ -29,7 +29,11 @@
       </table>
     </div>
     <button class="primary">Save attendance</button>
-    <a href="/portal/batch.php?id={{ b.id }}">Back to batch</a>
+    {% if b.id %}
+      <a href="/portal/batch.php?id={{ b.id }}">Back to batch</a>
+    {% else %}
+      <a href="/portal/trainer.php">Back to trainer workspace</a>
+    {% endif %}
   </form>
 </section>
 {% endblock %}

@@ -1,0 +1,385 @@
+{% extends "portal/base.html" %}
+{% block content %}
+{% if is_admin %}
+<div class="card" id="trainer-form-card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+    <h3 id="trainer-form-heading" style="margin:0;">Admin: Create or Update Course Trainer Account</h3>
+    <button type="button" id="trainer-cancel-edit-btn" style="display:none;padding:0.3rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;font-size:0.82rem;cursor:pointer;">Cancel Edit (New Trainer)</button>
+  </div>
+  <p style="color:#475569;margin:0 0 0.75rem 0;font-size:0.88rem;">
+    Select the courses this trainer should manage. When they log in, they will see only batches belonging to their assigned courses.
+  </p>
+  <form method="post" action="/portal/trainer.php" id="trainer-admin-form" style="margin:0 0 1rem 0;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="admin_save_trainer">
+    <input type="hidden" name="trainer_id" id="fld-trainer-id" value="">
+    <div style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:0.85rem;">
+      <div>
+        <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Trainer Full Name</label>
+        <input type="text" name="trainer_name" id="fld-trainer-name" list="batch-trainer-names" placeholder="e.g. Sachin Pukale" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:190px;">
+        <datalist id="batch-trainer-names">
+          {% for bn in batch_trainer_names %}
+            <option value="{{ bn }}">
+          {% endfor %}
+        </datalist>
+      </div>
+      <div>
+        <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Trainer Email</label>
+        <input type="email" name="trainer_email" id="fld-trainer-email" placeholder="trainer@coe.local" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:210px;">
+      </div>
+      <div>
+        <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;" id="lbl-trainer-password">Password</label>
+        <input type="text" name="trainer_password" id="fld-trainer-password" value="Trainer@123" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:155px;">
+      </div>
+      <div>
+        <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Phone (optional)</label>
+        <input type="text" name="trainer_phone" id="fld-trainer-phone" placeholder="Mobile number" style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:145px;">
+      </div>
+
+      <div id="course-dropdown-wrap" style="position:relative;min-width:250px;">
+        <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Assign Courses ({{ all_courses|length }})</label>
+        <button type="button" id="course-dropdown-btn" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;background:#fff;font-size:0.88rem;cursor:pointer;text-align:left;">
+          <span id="course-dropdown-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#64748b;">Select courses...</span>
+          <span style="font-size:0.75rem;color:#64748b;">▼</span>
+        </button>
+
+        <div id="course-dropdown-menu" style="display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:50;width:320px;max-height:280px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 10px 25px rgba(15,23,42,0.12);padding:0.5rem;">
+          <input type="text" id="course-dropdown-search" placeholder="Filter courses..." style="width:100%;box-sizing:border-box;padding:0.35rem 0.55rem;border:1px solid #cbd5e1;border-radius:5px;font-size:0.84rem;margin-bottom:0.45rem;">
+          {% if course_groups %}
+            {% for grp in course_groups %}
+            <div class="course-grp-block" style="margin-bottom:0.4rem;">
+              <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.03em;color:#64748b;padding:0.2rem 0.35rem;background:#f1f5f9;border-radius:4px;margin-bottom:0.2rem;">{{ grp.domain }}</div>
+              {% for c in grp.courses %}
+              <label class="course-opt-item" data-title="{{ c.title|lower }}" style="display:flex;align-items:center;gap:0.45rem;padding:0.3rem 0.4rem;border-radius:4px;font-size:0.85rem;cursor:pointer;">
+                <input type="checkbox" name="course_ids" value="{{ c.id }}" class="course-chk" data-title="{{ c.title }}">
+                <span>{{ c.title }}</span>
+              </label>
+              {% endfor %}
+            </div>
+            {% endfor %}
+          {% else %}
+            <div style="color:#64748b;font-size:0.84rem;padding:0.35rem;">No courses found in database.</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <button type="submit" id="trainer-submit-btn" class="btn btn-primary" style="padding:0.45rem 0.9rem;">Save Trainer & Courses</button>
+    </div>
+  </form>
+
+  {% if trainer_accounts %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.86rem;">
+      <thead>
+        <tr>
+          <th style="padding:0.45rem 0.6rem;text-align:left;">Trainer Name</th>
+          <th style="padding:0.45rem 0.6rem;text-align:left;">Login Email</th>
+          <th style="padding:0.45rem 0.6rem;text-align:left;">Phone</th>
+          <th style="padding:0.45rem 0.6rem;text-align:left;">Assigned Courses</th>
+          <th style="padding:0.45rem 0.6rem;text-align:left;">Batches</th>
+          <th style="padding:0.45rem 0.6rem;text-align:left;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ta in trainer_accounts %}
+        <tr>
+          <td style="padding:0.45rem 0.6rem;"><strong>{{ ta.name }}</strong></td>
+          <td style="padding:0.45rem 0.6rem;">{{ ta.email }}</td>
+          <td style="padding:0.45rem 0.6rem;">{{ ta.phone|default:"-" }}</td>
+          <td style="padding:0.45rem 0.6rem;">{{ ta.assigned_courses|default:"None assigned yet" }}</td>
+          <td style="padding:0.45rem 0.6rem;">{{ ta.batch_codes|default:"-" }}</td>
+          <td style="padding:0.45rem 0.6rem;white-space:nowrap;">
+            <button type="button"
+                    class="edit-trainer-btn"
+                    data-id="{{ ta.id }}"
+                    data-name="{{ ta.name }}"
+                    data-email="{{ ta.email }}"
+                    data-phone="{{ ta.phone|default:'' }}"
+                    data-course-ids="{{ ta.assigned_course_ids|default:'' }}"
+                    style="padding:0.28rem 0.65rem;font-size:0.82rem;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">
+              Edit
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <script>
+  (function() {
+    const wrap = document.getElementById('course-dropdown-wrap');
+    const btn = document.getElementById('course-dropdown-btn');
+    const menu = document.getElementById('course-dropdown-menu');
+    const label = document.getElementById('course-dropdown-label');
+    const search = document.getElementById('course-dropdown-search');
+    const chks = Array.from(document.querySelectorAll('.course-chk'));
+    const items = Array.from(document.querySelectorAll('.course-opt-item'));
+
+    const formCard = document.getElementById('trainer-form-card');
+    const heading = document.getElementById('trainer-form-heading');
+    const cancelBtn = document.getElementById('trainer-cancel-edit-btn');
+    const submitBtn = document.getElementById('trainer-submit-btn');
+    const fldId = document.getElementById('fld-trainer-id');
+    const fldName = document.getElementById('fld-trainer-name');
+    const fldEmail = document.getElementById('fld-trainer-email');
+    const fldPw = document.getElementById('fld-trainer-password');
+    const lblPw = document.getElementById('lbl-trainer-password');
+    const fldPhone = document.getElementById('fld-trainer-phone');
+
+    if (!wrap || !btn || !menu) return;
+
+    function updateLabel() {
+      const selected = chks.filter(c => c.checked).map(c => c.dataset.title);
+      if (selected.length === 0) {
+        label.textContent = 'Select courses...';
+        label.style.color = '#64748b';
+      } else if (selected.length <= 2) {
+        label.textContent = selected.join(', ');
+        label.style.color = '#0f172a';
+      } else {
+        label.textContent = selected.length + ' courses selected';
+        label.style.color = '#0f172a';
+      }
+    }
+
+    function resetToCreateMode() {
+      fldId.value = '';
+      fldName.value = '';
+      fldEmail.value = '';
+      fldPhone.value = '';
+      fldPw.value = 'Trainer@123';
+      fldPw.placeholder = '';
+      fldPw.required = true;
+      lblPw.textContent = 'Password';
+      heading.textContent = 'Admin: Create or Update Course Trainer Account';
+      submitBtn.textContent = 'Save Trainer & Courses';
+      cancelBtn.style.display = 'none';
+      chks.forEach(c => { c.checked = false; });
+      updateLabel();
+    }
+
+    document.querySelectorAll('.edit-trainer-btn').forEach(editBtn => {
+      editBtn.addEventListener('click', function() {
+        const tid = editBtn.dataset.id || '';
+        const tname = editBtn.dataset.name || '';
+        const temail = editBtn.dataset.email || '';
+        const tphone = editBtn.dataset.phone || '';
+        const cids = new Set((editBtn.dataset.courseIds || '').split(',').map(s => s.trim()).filter(Boolean));
+
+        fldId.value = tid;
+        fldName.value = tname;
+        fldEmail.value = temail;
+        fldPhone.value = tphone;
+        fldPw.value = '';
+        fldPw.placeholder = 'Leave blank to keep';
+        fldPw.required = false;
+        lblPw.textContent = 'New Password (optional)';
+        heading.textContent = 'Admin: Edit Trainer — ' + tname;
+        submitBtn.textContent = 'Update Trainer';
+        cancelBtn.style.display = 'inline-block';
+
+        chks.forEach(c => {
+          c.checked = cids.has(String(c.value));
+        });
+        updateLabel();
+
+        if (formCard) formCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        fldName.focus();
+      });
+    });
+
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', resetToCreateMode);
+    }
+
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      const isOpen = menu.style.display === 'block';
+      menu.style.display = isOpen ? 'none' : 'block';
+      if (!isOpen && search) search.focus();
+    });
+
+    menu.addEventListener('click', function(e) {
+      e.stopPropagation();
+    });
+
+    document.addEventListener('click', function() {
+      menu.style.display = 'none';
+    });
+
+    chks.forEach(c => c.addEventListener('change', updateLabel));
+
+    if (search) {
+      search.addEventListener('input', function() {
+        const q = search.value.trim().toLowerCase();
+        items.forEach(it => {
+          const t = it.dataset.title || '';
+          it.style.display = (!q || t.includes(q)) ? 'flex' : 'none';
+        });
+      });
+    }
+  })();
+  </script>
+</div>
+{% endif %}
+
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h2 style="margin:0 0 0.35rem 0;">Trainer Operations Workspace — {{ trainer_name }}</h2>
+  <p style="color:#475569;margin:0;font-size:0.92rem;">
+    Assigned batches: <strong>{{ trainer_batches|length }}</strong> ·
+    Total enrolled students: <strong>{{ total_students }}</strong> ·
+    Total fees collected: <strong>{{ total_collected_inr }}</strong> ·
+    Pending fee balance: <strong>{{ total_pending_inr }}</strong>
+  </p>
+</div>
+
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h3 style="margin:0 0 0.75rem 0;">My Assigned Courses & Batches</h3>
+  {% if trainer_batches %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+      <thead>
+        <tr>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Batch Code</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Course</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Schedule</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Venue</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Status</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Enrolled</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Manage</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in trainer_batches %}
+        <tr>
+          <td style="padding:0.5rem 0.6rem;"><strong>{{ b.code }}</strong></td>
+          <td style="padding:0.5rem 0.6rem;">{{ b.course_title }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ b.start_date }} → {{ b.end_date }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ b.venue }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ b.status }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ b.enrolled_count }}</td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            <a href="/portal/trainer.php?batch_id={{ b.id }}">Open Batch</a> ·
+            <a href="/portal/batch.php?id={{ b.id }}">Batch Detail</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">No courses or batches are currently assigned to your trainer account ({{ trainer_name }}).</p>
+  {% endif %}
+</div>
+
+{% if active_batch %}
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <form method="get" action="/portal/trainer.php" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;margin:0;">
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Select assigned batch</label>
+      <select name="batch_id" onchange="this.form.submit()" style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;">
+        {% for b in trainer_batches %}
+          <option value="{{ b.id }}" {% if b.id == active_batch.id %}selected{% endif %}>{{ b.code }} — {{ b.course_title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary" style="padding:0.45rem 0.85rem;">Load Batch</button>
+  </form>
+</div>
+
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h3 style="margin:0 0 0.75rem 0;">Record Student Fee Payment — {{ active_batch.code }}</h3>
+  {% if batch_students %}
+  <form method="post" action="/portal/trainer.php?batch_id={{ active_batch.id }}" style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;margin:0;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="trainer_record_payment">
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Student (Due balance)</label>
+      <select name="enrollment_id" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;">
+        {% for s in batch_students %}
+          <option value="{{ s.enrollment_id }}">{{ s.student_name }} (Due: {{ s.balance_inr }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Amount (₹)</label>
+      <input type="number" step="0.01" min="0.01" name="amount_inr" placeholder="500.00" required style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:130px;">
+    </div>
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Method</label>
+      <select name="method" style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;">
+        <option value="Cash">Cash</option>
+        <option value="UPI">UPI</option>
+        <option value="Bank Transfer">Bank Transfer</option>
+        <option value="Cheque">Cheque</option>
+      </select>
+    </div>
+    <div>
+      <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Reference / Receipt Note</label>
+      <input type="text" name="reference" placeholder="UPI Ref / Receipt #" style="padding:0.45rem 0.65rem;border:1px solid #cbd5e1;border-radius:6px;width:180px;">
+    </div>
+    <button type="submit" class="btn btn-primary" style="padding:0.45rem 0.85rem;">Record Fee</button>
+  </form>
+  {% else %}
+  <p style="color:#64748b;margin:0;">No students enrolled in this batch yet.</p>
+  {% endif %}
+</div>
+
+<div class="card" style="padding:1rem 1.25rem;">
+  <h3 style="margin:0 0 0.75rem 0;">Batch Students — Fees, Registration & Certificate ({{ active_batch.code }})</h3>
+  {% if batch_students %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+      <thead>
+        <tr>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Student</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Contact / Institute</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Fee / Paid / Balance</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Certificate</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in batch_students %}
+        <tr>
+          <td style="padding:0.5rem 0.6rem;">
+            <strong>{{ s.student_name }}</strong><br><small style="color:#64748b;">{{ s.student_email }}</small>
+          </td>
+          <td style="padding:0.5rem 0.6rem;">
+            {{ s.student_phone|default:"-" }}<br><small style="color:#64748b;">{{ s.student_institute|default:"" }}</small>
+          </td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            Fee: {{ s.fee_inr }}<br>
+            Paid: <span style="color:#15803d;">{{ s.paid_inr }}</span> · Due: <strong>{{ s.balance_inr }}</strong>
+          </td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            {% if s.cert_code %}
+              <a href="/portal/certificate.php?enrollment_id={{ s.enrollment_id }}">{{ s.cert_code }}</a>
+            {% else %}
+              <span style="color:#64748b;">Not issued</span>
+            {% endif %}
+          </td>
+          <td style="padding:0.5rem 0.6rem;white-space:nowrap;">
+            <a href="/portal/student.php?id={{ s.enrollment_id }}">Registration</a>
+            {% if not s.cert_code and s.balance_paise <= 0 %}
+            <form method="post" action="/portal/trainer.php?batch_id={{ active_batch.id }}" style="display:inline;margin-left:0.35rem;">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="trainer_issue_cert">
+              <input type="hidden" name="enrollment_id" value="{{ s.enrollment_id }}">
+              <button type="submit" style="padding:0.3rem 0.55rem;font-size:0.8rem;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">Issue Cert</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">No students enrolled in {{ active_batch.code }}.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

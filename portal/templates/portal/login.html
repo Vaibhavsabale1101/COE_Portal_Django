@@ -15,6 +15,10 @@
         <h2>Admin Sign In</h2>
         <p>Sign in to access the COE administration portal.</p>
 
+    {% elif portal_type == 'trainer' %}
+        <h2>Trainer Sign In</h2>
+        <p>Sign in to manage attendance, student fees, marks, and your assigned course batches.</p>
+
     {% elif portal_type == 'student' %}
         <h2>Student Sign In</h2>
         <p>Sign in to access your student account.</p>

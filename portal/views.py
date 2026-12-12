@@ -46,11 +46,40 @@ def _require_user(request):
     return u, None
 
 
+def _is_trainer(u):
+    return bool(u and u.get('role') == 'trainer')
+
+
+def _trainer_batches(u):
+    if not _is_trainer(u):
+        return []
+    return rows(
+        """
+        SELECT b.*, c.title AS course_title,
+               (SELECT COUNT(*) FROM coe_enrollments e WHERE e.batch_id = b.id AND e.status = 'registered') AS enrolled_count
+        FROM coe_batches b
+        JOIN coe_courses c ON c.id = b.course_id
+        WHERE LOWER(TRIM(b.trainer)) = LOWER(TRIM(%s))
+        ORDER BY b.id DESC
+        """,
+        [u.get('name') or ''],
+    )
+
+
 def _require_admin(request):
     u, resp = _require_user(request)
     if resp:
         return None, resp
     if u['role'] != 'admin':
+        return None, HttpResponseForbidden('Staff access required.')
+    return u, None
+
+
+def _require_staff_or_trainer(request):
+    u, resp = _require_user(request)
+    if resp:
+        return None, resp
+    if u.get('role') not in ('admin', 'trainer'):
         return None, HttpResponseForbidden('Staff access required.')
     return u, None
 
@@ -157,7 +186,7 @@ def portal_login(request):
     portal_type = str(request.GET.get('portal', '')).strip().lower()
     error = ''
 
-    if portal_type not in ('', 'admin', 'student'):
+    if portal_type not in ('', 'admin', 'trainer', 'student'):
         error = 'Invalid portal selection.'
         portal_type = ''
 
@@ -167,7 +196,7 @@ def portal_login(request):
                 request.POST.get('portal', portal_type)
             ).strip().lower()
 
-            if portal_type not in ('', 'admin', 'student'):
+            if portal_type not in ('', 'admin', 'trainer', 'student'):
                 raise ValueError('Invalid portal selection.')
 
             email = inp(request.POST, 'email', 190).lower()
@@ -215,6 +244,14 @@ def portal_login(request):
             if portal_type == 'admin' and u['role'] != 'admin':
                 raise ValueError(
                     'This account does not have Admin access.'
+                )
+            if portal_type == 'trainer' and u['role'] != 'trainer':
+                raise ValueError(
+                    'This account does not have Trainer access.'
+                )
+            if portal_type == 'student' and u['role'] in ('admin', 'trainer'):
+                raise ValueError(
+                    'Please use Admin Login or Trainer Login for staff accounts.'
                 )
 
             if portal_type == 'student' and u['role'] == 'admin':
@@ -527,7 +564,7 @@ def portal_courses(request):
 
 
 def portal_batches(request):
-    u, resp = _require_admin(request)
+    u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
     edit = None
@@ -547,6 +584,9 @@ def portal_batches(request):
         b['start_date_str'] = fmt_date(b['start_date'])
         b['end_date_str'] = fmt_date(b['end_date'])
         b['fee_inr'] = inr(b['fee_paise'])
+    if u.get('role') == 'trainer':
+        allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
+        all_batches = [tb for tb in all_batches if int(tb['id']) in allowed_ids]
     return render(
         request,
         'portal/batches.html',
@@ -561,14 +601,17 @@ def portal_batches(request):
 
 
 def portal_batch(request):
-    u, resp = _require_admin(request)
+    u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
     try:
         b = get_batch(int(request.GET.get('id', 0) or 0))
     except ValueError:
         return HttpResponseNotFound('Batch not found.')
-    sessions = rows('SELECT * FROM coe_sessions WHERE batch_id = %s ORDER BY session_date, start_time', [b['id']])
+    if u.get('role') == 'trainer':
+        allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
+        if int(b['id']) not in allowed_ids:
+            return HttpResponseForbidden('Not assigned to this course batch.')
     for s in sessions:
         s['session_date_str'] = fmt_date(s['session_date'])
         s['start_time_str'] = fmt_time(s['start_time'])
@@ -639,17 +682,68 @@ def portal_student(request):
     )
 
 def portal_attendance(request):
-    u, resp = _require_admin(request)
+    u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
     sid = int(request.GET.get('session', 0) or 0)
-    s = one('SELECT * FROM coe_sessions WHERE id = %s', [sid])
+    s = one('SELECT * FROM coe_sessions WHERE id = %s', [sid]) if sid else None
+    if not s and u.get('role') == 'trainer':
+        t_batches = _trainer_batches(u)
+        if t_batches:
+            t_bids = [int(tb['id']) for tb in t_batches]
+            ph = ','.join(['%s'] * len(t_bids))
+            s = one(
+                f"SELECT * FROM coe_sessions WHERE batch_id IN ({ph}) ORDER BY session_date DESC, id DESC LIMIT 1",
+                t_bids,
+            )
+            if not s:
+                b = get_batch(t_bids[0])
+                s = {
+                    'id': 0,
+                    'batch_id': b['id'],
+                    'topic': f"No session scheduled yet — {b['code']}",
+                    'session_date_str': '-',
+                    'start_time_str': '-',
+                    'end_time_str': '-',
+                }
+                return render(
+                    request,
+                    'portal/attendance.html',
+                    {
+                        'page_title': f"Attendance · {b['code']}",
+                        's': s,
+                        'b': b,
+                        'students_list': [],
+                    },
+                )
+        else:
+            return render(
+                request,
+                'portal/attendance.html',
+                {
+                    'page_title': 'Attendance',
+                    's': {
+                        'id': 0,
+                        'batch_id': 0,
+                        'topic': 'No assigned batches yet',
+                        'session_date_str': '-',
+                        'start_time_str': '-',
+                        'end_time_str': '-',
+                    },
+                    'b': {'id': 0, 'code': '-'},
+                    'students_list': [],
+                },
+            )
     if not s:
         return HttpResponseNotFound('Session not found.')
     s['session_date_str'] = fmt_date(s['session_date'])
     s['start_time_str'] = fmt_time(s['start_time'])
     s['end_time_str'] = fmt_time(s['end_time'])
     b = get_batch(int(s['batch_id']))
+    if u.get('role') == 'trainer':
+        allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
+        if int(b['id']) not in allowed_ids:
+            return HttpResponseForbidden('Not assigned to this course batch.')
     students_list = rows(
         "SELECT e.id, u.name, a.present FROM coe_enrollments e JOIN coe_users u ON u.id = e.user_id LEFT JOIN coe_attendance a ON a.enrollment_id = e.id AND a.session_id = %s WHERE e.batch_id = %s AND e.status = 'registered' ORDER BY u.name",
         [s['id'], b['id']],
@@ -667,13 +761,33 @@ def portal_attendance(request):
 
 
 def portal_marks(request):
-    u, resp = _require_admin(request)
+    u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
+    raw_batch = (request.GET.get('batch') or '').strip()
     try:
-        b = get_batch(int(request.GET.get('batch', 0) or 0))
+        bid = int(raw_batch) if raw_batch else 0
+        if not bid and u.get('role') == 'trainer':
+            t_batches = _trainer_batches(u)
+            if not t_batches:
+                return render(
+                    request,
+                    'portal/marks.html',
+                    {
+                        'page_title': 'Exam marks',
+                        'b': {'id': 0, 'code': '-', 'pass_min': 0},
+                        'ex': None,
+                        'students_list': [],
+                    },
+                )
+            bid = int(t_batches[0]['id'])
+        b = get_batch(bid)
     except ValueError:
         return HttpResponseNotFound('Batch not found.')
+    if u.get('role') == 'trainer':
+        allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
+        if int(b['id']) not in allowed_ids:
+            return HttpResponseForbidden('Not assigned to this course batch.')
     ex = one('SELECT * FROM coe_exams WHERE batch_id = %s', [b['id']])
     students_list = []
     if ex:
@@ -695,10 +809,15 @@ def portal_marks(request):
 
 
 def portal_finance(request):
-    u, resp = _require_admin(request)
+    u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
     bid = int(request.GET.get('batch', 0) or 0)
+    t_batch_ids = None
+    if u.get('role') == 'trainer':
+        t_batch_ids = [int(tb['id']) for tb in _trainer_batches(u)]
+        if bid and bid not in t_batch_ids:
+            return HttpResponseForbidden('Not assigned to this course batch.')
     where = ' WHERE e.batch_id = %s AND p.voided_at IS NULL' if bid else ' WHERE p.voided_at IS NULL'
     args = [bid] if bid else []
     col = int(value('SELECT COALESCE(SUM(p.amount_paise), 0) FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id' + where, args) or 0)
@@ -725,8 +844,17 @@ def portal_finance(request):
         x['spent_on_str'] = fmt_date(x['spent_on'])
         x['amount_inr'] = inr(x['amount_paise'])
 
-    batches_filter = rows('SELECT id, code FROM coe_batches ORDER BY id DESC')
-    batches_select = rows('SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id ORDER BY b.start_date DESC')
+    if t_batch_ids is not None:
+        if t_batch_ids:
+            t_ph = ','.join(['%s'] * len(t_batch_ids))
+            batches_filter = rows(f'SELECT id, code FROM coe_batches WHERE id IN ({t_ph}) ORDER BY id DESC', t_batch_ids)
+            batches_select = rows(f'SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id WHERE b.id IN ({t_ph}) ORDER BY b.start_date DESC', t_batch_ids)
+        else:
+            batches_filter = []
+            batches_select = []
+    else:
+        batches_filter = rows('SELECT id, code FROM coe_batches ORDER BY id DESC')
+        batches_select = rows('SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id ORDER BY b.start_date DESC')
     batch_label = get_batch(bid)['code'] if bid else 'All batches'
     coord = get_coordinator(bid) if bid else {'name': '', 'designation': 'COE Coordinator'}
 
@@ -1452,6 +1580,301 @@ def portal_referrals(request):
                 'my_claimed': my_claimed,
             },
         )
+
+
+def _ensure_trainer_courses_table():
+    execute(
+        """
+        CREATE TABLE IF NOT EXISTS coe_trainer_courses (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            trainer_user_id INT UNSIGNED NOT NULL,
+            course_id INT UNSIGNED NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_trainer_course (trainer_user_id, course_id)
+        )
+        """
+    )
+
+
+def portal_trainer(request):
+    u, resp = _require_user(request)
+    if resp:
+        return resp
+    _ensure_trainer_courses_table()
+    is_adm = (u.get('role') == 'admin')
+    if not (_is_trainer(u) or is_adm):
+        messages.error(request, 'Trainer or Admin access only.')
+        return redirect('/portal/')
+
+    if is_adm:
+        t_batches = rows(
+            """
+            SELECT b.*, c.title AS course_title,
+                   (SELECT COUNT(*) FROM coe_enrollments e WHERE e.batch_id = b.id AND e.status = 'registered') AS enrolled_count
+            FROM coe_batches b
+            JOIN coe_courses c ON c.id = b.course_id
+            ORDER BY b.id DESC
+            """
+        )
+    else:
+        t_batches = _trainer_batches(u)
+    batch_ids = [int(b['id']) for b in t_batches]
+
+    if request.method == 'POST':
+        act = (request.POST.get('action') or '').strip()
+        if act == 'admin_save_trainer':
+            if not is_adm:
+                messages.error(request, 'Only an administrator can create or update trainer accounts.')
+                return redirect('/portal/trainer.php')
+            t_name = inp(request.POST, 'trainer_name', 120)
+            t_email = inp(request.POST, 'trainer_email', 190).lower()
+            t_pw = str(request.POST.get('trainer_password') or '').strip()
+            t_phone = inp(request.POST, 'trainer_phone', 25)
+            raw_cids = request.POST.getlist('course_ids')
+            selected_cids = sorted({int(cid) for cid in raw_cids if str(cid).isdigit()})
+
+            if not t_name or not t_email:
+                messages.error(request, 'Trainer name and email are required.')
+                return redirect('/portal/trainer.php')
+
+            edit_tid_raw = (request.POST.get('trainer_id') or '').strip()
+            existing = None
+            if edit_tid_raw.isdigit():
+                existing = one("SELECT id, role FROM coe_users WHERE id = %s AND role = 'trainer'", [int(edit_tid_raw)])
+            if not existing:
+                existing = one("SELECT id, role FROM coe_users WHERE email = %s", [t_email])
+            if existing:
+                trainer_uid = int(existing['id'])
+                if t_pw:
+                    execute(
+                        "UPDATE coe_users SET name = %s, email = %s, role = 'trainer', phone = %s, password_hash = %s WHERE id = %s",
+                        [t_name, t_email, t_phone, make_password(t_pw), trainer_uid],
+                    )
+                    messages.success(request, f"Updated trainer {t_name} ({t_email}) and set new password: {t_pw}")
+                else:
+                    execute(
+                        "UPDATE coe_users SET name = %s, email = %s, role = 'trainer', phone = %s WHERE id = %s",
+                        [t_name, t_email, t_phone, trainer_uid],
+                    )
+                    messages.success(request, f"Updated trainer {t_name} ({t_email}). Existing password unchanged.")
+            else:
+                pw_to_use = t_pw or 'Trainer@123'
+                execute(
+                    "INSERT INTO coe_users(name, email, password_hash, role, phone) VALUES(%s, %s, %s, 'trainer', %s)",
+                    [t_name, t_email, make_password(pw_to_use), t_phone],
+                )
+                created = one("SELECT id FROM coe_users WHERE email = %s", [t_email])
+                trainer_uid = int(created['id'])
+                messages.success(request, f"Created trainer {t_name} ({t_email}) · Initial Password: {pw_to_use}")
+
+            execute("DELETE FROM coe_trainer_courses WHERE trainer_user_id = %s", [trainer_uid])
+            for cid in selected_cids:
+                execute(
+                    "INSERT IGNORE INTO coe_trainer_courses(trainer_user_id, course_id) VALUES(%s, %s)",
+                    [trainer_uid, cid],
+                )
+
+            if selected_cids:
+                c_placeholders = ','.join(['%s'] * len(selected_cids))
+                execute(
+                    f"UPDATE coe_batches SET trainer = %s WHERE course_id IN ({c_placeholders}) AND (trainer IS NULL OR TRIM(trainer) = '' OR LOWER(TRIM(trainer)) = LOWER(%s))",
+                    [t_name] + selected_cids + [t_name],
+                )
+
+            messages.info(request, f"Assigned {len(selected_cids)} course(s) to {t_name}.")
+            return redirect('/portal/trainer.php')
+
+        enr_id = int(request.POST.get('enrollment_id', 0) or 0)
+        enr = None
+        if enr_id and batch_ids:
+            placeholders = ','.join(['%s'] * len(batch_ids))
+            enr = one(
+                f"SELECT * FROM coe_enrollments WHERE id = %s AND batch_id IN ({placeholders})",
+                [enr_id] + batch_ids,
+            )
+        if not enr:
+            messages.error(request, 'Enrollment does not belong to your assigned courses/batches.')
+            return redirect('/portal/trainer.php')
+
+        if act == 'trainer_record_payment':
+            raw_amt = (request.POST.get('amount_inr') or '').strip()
+            method = (request.POST.get('method') or 'Cash').strip()
+            if method not in ('Cash', 'UPI', 'Bank Transfer', 'Cheque'):
+                method = 'Cash'
+            ref_txt = (request.POST.get('reference') or '').strip() or f"Trainer {u['name']}"
+            try:
+                amt_paise = int(round(float(raw_amt) * 100))
+            except Exception:
+                amt_paise = 0
+            if amt_paise <= 0:
+                messages.error(request, 'Enter a valid positive fee amount.')
+            else:
+                execute(
+                    "INSERT INTO coe_payments(enrollment_id, amount_paise, paid_on, method, reference, recorded_by) VALUES(%s, %s, CURDATE(), %s, %s, %s)",
+                    [enr_id, amt_paise, method, ref_txt, int(u['id'])],
+                )
+                _sync_referral_codes(int(enr['user_id']))
+                messages.success(request, f"Recorded payment of {inr(amt_paise)} ({method}).")
+            return redirect(f"/portal/trainer.php?batch_id={int(enr['batch_id'])}")
+
+        elif act == 'trainer_issue_cert':
+            paid_paise = int(value("SELECT COALESCE(SUM(amount_paise), 0) FROM coe_payments WHERE enrollment_id = %s AND voided_at IS NULL", [enr_id]) or 0)
+            if paid_paise < int(enr['fee_paise'] or 0):
+                messages.error(request, 'Full fee payment is required before issuing a certificate.')
+            else:
+                existing_cert = one("SELECT id FROM coe_certificates WHERE enrollment_id = %s AND revoked_at IS NULL", [enr_id])
+                if existing_cert:
+                    messages.info(request, f"Certificate already issued: COE-{pad6(existing_cert['id'])}")
+                else:
+                    meta = one(
+                        """
+                        SELECT st.name AS student_name, c.title AS course_title, b.code AS batch_code, b.start_date, b.end_date
+                        FROM coe_enrollments e
+                        JOIN coe_users st ON st.id = e.user_id
+                        JOIN coe_batches b ON b.id = e.batch_id
+                        JOIN coe_courses c ON c.id = b.course_id
+                        WHERE e.id = %s
+                        """,
+                        [enr_id],
+                    )
+                    att_total = int(value("SELECT COUNT(*) FROM coe_attendance WHERE enrollment_id = %s", [enr_id]) or 0)
+                    att_present = int(value("SELECT COUNT(*) FROM coe_attendance WHERE enrollment_id = %s AND present = 1", [enr_id]) or 0)
+                    att_pct = round((att_present * 100.0 / att_total), 2) if att_total else 0.0
+                    avg_marks = float(value("SELECT COALESCE(AVG(marks), 0) FROM coe_marks WHERE enrollment_id = %s", [enr_id]) or 0.0)
+                    tok = secrets.token_hex(32)
+                    execute(
+                        """
+                        INSERT INTO coe_certificates(
+                            enrollment_id, token, issued_by, student_name, course_title,
+                            batch_code, start_date, end_date, attendance_pct, score_pct
+                        ) VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        [
+                            enr_id,
+                            tok,
+                            int(u['id']),
+                            meta['student_name'] if meta else '',
+                            meta['course_title'] if meta else '',
+                            meta['batch_code'] if meta else '',
+                            meta['start_date'] if meta else datetime.date.today(),
+                            meta['end_date'] if meta else datetime.date.today(),
+                            att_pct,
+                            round(avg_marks, 2),
+                        ],
+                    )
+                    cert_row = one("SELECT id FROM coe_certificates WHERE enrollment_id = %s AND revoked_at IS NULL", [enr_id])
+                    cert_no = f"COE-{pad6(cert_row['id'])}" if cert_row else tok[:12]
+                    messages.success(request, f"Issued certificate {cert_no}.")
+            return redirect(f"/portal/trainer.php?batch_id={int(enr['batch_id'])}")
+
+    req_bid = (request.GET.get('batch_id') or '').strip()
+    active_batch = None
+    if req_bid.isdigit():
+        cand_id = int(req_bid)
+        active_batch = next((b for b in t_batches if int(b['id']) == cand_id), None)
+    if not active_batch and t_batches:
+        active_batch = t_batches[0]
+
+    total_collected_paise = 0
+    total_fee_paise = 0
+    total_students = 0
+    if batch_ids:
+        placeholders = ','.join(['%s'] * len(batch_ids))
+        total_students = int(value(
+            f"SELECT COUNT(*) FROM coe_enrollments WHERE batch_id IN ({placeholders}) AND status = 'registered'",
+            batch_ids,
+        ) or 0)
+        total_fee_paise = int(value(
+            f"SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments WHERE batch_id IN ({placeholders}) AND status = 'registered'",
+            batch_ids,
+        ) or 0)
+        total_collected_paise = int(value(
+            f"""
+            SELECT COALESCE(SUM(p.amount_paise), 0)
+            FROM coe_payments p
+            JOIN coe_enrollments e ON e.id = p.enrollment_id
+            WHERE e.batch_id IN ({placeholders}) AND e.status = 'registered' AND p.voided_at IS NULL
+            """,
+            batch_ids,
+        ) or 0)
+
+    batch_students = []
+    if active_batch:
+        batch_students = rows(
+            """
+            SELECT e.id AS enrollment_id, e.fee_paise, e.status,
+                   st.name AS student_name, st.email AS student_email, st.phone AS student_phone, st.institute AS student_institute,
+                   COALESCE((SELECT SUM(p.amount_paise) FROM coe_payments p WHERE p.enrollment_id = e.id AND p.voided_at IS NULL), 0) AS paid_paise,
+                   MAX(c.id) AS cert_id
+            FROM coe_enrollments e
+            JOIN coe_users st ON st.id = e.user_id
+            LEFT JOIN coe_certificates c ON c.enrollment_id = e.id AND c.revoked_at IS NULL
+            WHERE e.batch_id = %s AND e.status = 'registered'
+            GROUP BY e.id, e.fee_paise, e.status, st.name, st.email, st.phone, st.institute
+            ORDER BY st.name ASC, e.id DESC
+            """,
+            [int(active_batch['id'])],
+        )
+        for s in batch_students:
+            fee_p = int(s['fee_paise'] or 0)
+            paid_p = int(s['paid_paise'] or 0)
+            bal_p = max(0, fee_p - paid_p)
+            s['balance_paise'] = bal_p
+            s['fee_inr'] = inr(fee_p)
+            s['paid_inr'] = inr(paid_p)
+            s['balance_inr'] = inr(bal_p)
+            s['cert_code'] = f"COE-{pad6(s['cert_id'])}" if s.get('cert_id') else ''
+
+    trainer_accounts = []
+    batch_trainer_names = []
+    all_courses = []
+    course_groups = []
+    if is_adm:
+        all_courses = rows("SELECT id, title, domain FROM coe_courses WHERE active = 1 ORDER BY domain ASC, id ASC")
+        grouped_map = {}
+        for c_row in all_courses:
+            dom = c_row.get('domain') or 'General'
+            grouped_map.setdefault(dom, []).append(c_row)
+        course_groups = [{'domain': dom, 'courses': cs} for dom, cs in grouped_map.items()]
+        trainer_accounts = rows(
+            """
+            SELECT u.id, u.name, u.email, u.phone,
+                   GROUP_CONCAT(DISTINCT tc.course_id ORDER BY tc.course_id SEPARATOR ',') AS assigned_course_ids,
+                   GROUP_CONCAT(DISTINCT c.title ORDER BY c.title SEPARATOR ', ') AS assigned_courses,
+                   GROUP_CONCAT(DISTINCT b.code ORDER BY b.code SEPARATOR ', ') AS batch_codes
+            FROM coe_users u
+            LEFT JOIN coe_trainer_courses tc ON tc.trainer_user_id = u.id
+            LEFT JOIN coe_courses c ON c.id = tc.course_id
+            LEFT JOIN coe_batches b ON b.course_id = tc.course_id
+            WHERE u.role = 'trainer'
+            GROUP BY u.id, u.name, u.email, u.phone
+            ORDER BY u.name ASC
+            """
+        )
+        batch_trainer_names = [
+            r['trainer'] for r in rows(
+                "SELECT DISTINCT TRIM(trainer) AS trainer FROM coe_batches WHERE trainer IS NOT NULL AND TRIM(trainer) != '' ORDER BY trainer ASC"
+            )
+        ]
+
+    return render(
+        request,
+        'portal/trainer.html',
+        {
+            'page_title': 'Trainer Workspace',
+            'trainer_name': u['name'],
+            'trainer_batches': t_batches,
+            'active_batch': active_batch,
+            'batch_students': batch_students,
+            'total_students': total_students,
+            'total_collected_inr': inr(total_collected_paise),
+            'total_pending_inr': inr(max(0, total_fee_paise - total_collected_paise)),
+            'trainer_accounts': trainer_accounts,
+            'batch_trainer_names': batch_trainer_names,
+            'all_courses': all_courses,
+            'course_groups': course_groups,
+        },
+    )
 
 
 def pub_visitor_checkin(request):
