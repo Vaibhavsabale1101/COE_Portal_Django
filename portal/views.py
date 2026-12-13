@@ -695,77 +695,300 @@ def portal_attendance(request):
     u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
-    sid = int(request.GET.get('session', 0) or 0)
-    s = one('SELECT * FROM coe_sessions WHERE id = %s', [sid]) if sid else None
-    if not s and u.get('role') == 'trainer':
-        t_batches = _trainer_batches(u)
-        if t_batches:
-            t_bids = [int(tb['id']) for tb in t_batches]
-            ph = ','.join(['%s'] * len(t_bids))
-            s = one(
-                f"SELECT * FROM coe_sessions WHERE batch_id IN ({ph}) ORDER BY session_date DESC, id DESC LIMIT 1",
-                t_bids,
-            )
-            if not s:
-                b = get_batch(t_bids[0])
-                s = {
-                    'id': 0,
-                    'batch_id': b['id'],
-                    'topic': f"No session scheduled yet — {b['code']}",
-                    'session_date_str': '-',
-                    'start_time_str': '-',
-                    'end_time_str': '-',
-                }
-                return render(
-                    request,
-                    'portal/attendance.html',
-                    {
-                        'page_title': f"Attendance · {b['code']}",
-                        's': s,
-                        'b': b,
-                        'students_list': [],
-                    },
-                )
-        else:
-            return render(
-                request,
-                'portal/attendance.html',
-                {
-                    'page_title': 'Attendance',
-                    's': {
-                        'id': 0,
-                        'batch_id': 0,
-                        'topic': 'No assigned batches yet',
-                        'session_date_str': '-',
-                        'start_time_str': '-',
-                        'end_time_str': '-',
-                    },
-                    'b': {'id': 0, 'code': '-'},
-                    'students_list': [],
-                },
-            )
-    if not s:
-        return HttpResponseNotFound('Session not found.')
-    s['session_date_str'] = fmt_date(s['session_date'])
-    s['start_time_str'] = fmt_time(s['start_time'])
-    s['end_time_str'] = fmt_time(s['end_time'])
-    b = get_batch(int(s['batch_id']))
-    if u.get('role') == 'trainer':
-        allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
-        if int(b['id']) not in allowed_ids:
-            return HttpResponseForbidden('Not assigned to this course batch.')
-    students_list = rows(
-        "SELECT e.id, u.name, a.present FROM coe_enrollments e JOIN coe_users u ON u.id = e.user_id LEFT JOIN coe_attendance a ON a.enrollment_id = e.id AND a.session_id = %s WHERE e.batch_id = %s AND e.status = 'registered' ORDER BY u.name",
-        [s['id'], b['id']],
+    is_trainer_user = (u.get('role') == 'trainer')
+    t_batches = _trainer_batches(u) if is_trainer_user else rows(
+        """
+        SELECT b.*, c.title AS course_title
+        FROM coe_batches b
+        JOIN coe_courses c ON c.id = b.course_id
+        ORDER BY b.id DESC
+        """
     )
+    allowed_bids = [int(tb['id']) for tb in t_batches]
+
+    req_bid_raw = (request.GET.get('batch') or '').strip()
+    new_session_mode = (request.GET.get('new_session') == '1')
+    sid = 0 if new_session_mode else int(request.GET.get('session', 0) or 0)
+    s = one('SELECT * FROM coe_sessions WHERE id = %s', [sid]) if sid else None
+
+    if s:
+        bid = int(s['batch_id'])
+        if is_trainer_user and bid not in allowed_bids:
+            messages.error(request, 'You are not assigned to this course batch.')
+            return redirect('/portal/attendance.php')
+    else:
+        if req_bid_raw.isdigit() and int(req_bid_raw) > 0:
+            bid = int(req_bid_raw)
+            if is_trainer_user and bid not in allowed_bids:
+                messages.error(request, 'You are not assigned to this course batch.')
+                return redirect('/portal/attendance.php')
+        elif allowed_bids:
+            bid = allowed_bids[0]
+        else:
+            bid = 0
+
+    b = get_batch(bid) if bid else {'id': 0, 'code': '-', 'course_title': 'No assigned course'}
+    if bid and 'course_title' not in b:
+        c_row = one("SELECT title FROM coe_courses WHERE id = %s", [int(b['course_id'])])
+        b['course_title'] = c_row['title'] if c_row else ''
+
+    batch_sessions = rows(
+        "SELECT * FROM coe_sessions WHERE batch_id = %s ORDER BY session_date DESC, id DESC",
+        [bid],
+    ) if bid else []
+
+    if not s and not new_session_mode and batch_sessions:
+        s = batch_sessions[0]
+
+    if request.method == 'POST':
+        raw_post_bid = (request.POST.get('batch_id') or '').strip()
+        post_bid = int(raw_post_bid) if raw_post_bid.isdigit() else int(bid or 0)
+        if not post_bid and allowed_bids:
+            post_bid = allowed_bids[0]
+        if is_trainer_user and post_bid not in allowed_bids:
+            messages.error(request, 'You are not assigned to this course batch.')
+            return redirect('/portal/attendance.php')
+        if not post_bid:
+            messages.error(request, 'No assigned course batch found to save attendance.')
+            return redirect('/portal/attendance.php')
+
+        post_sid = int(request.POST.get('session_id', 0) or 0)
+        topic_val = (request.POST.get('session_topic') or '').strip() or f"Session ({datetime.date.today().isoformat()})"
+        date_val = (request.POST.get('session_date') or '').strip() or datetime.date.today().isoformat()
+        start_val = (request.POST.get('start_time') or '').strip() or '10:00:00'
+        end_val = (request.POST.get('end_time') or '').strip() or '11:30:00'
+        if len(start_val) == 5:
+            start_val += ':00'
+        if len(end_val) == 5:
+            end_val += ':00'
+
+        if post_sid:
+            sess_check = one("SELECT id FROM coe_sessions WHERE id = %s AND batch_id = %s", [post_sid, post_bid])
+            if not sess_check:
+                post_sid = 0
+
+        if not post_sid:
+            execute(
+                """
+                INSERT INTO coe_sessions(batch_id, topic, session_date, start_time, end_time, held)
+                VALUES(%s, %s, %s, %s, %s, 1)
+                """,
+                [post_bid, topic_val[:200], date_val, start_val, end_val],
+            )
+            created_sess = one("SELECT id FROM coe_sessions WHERE batch_id = %s ORDER BY id DESC LIMIT 1", [post_bid])
+            post_sid = int(created_sess['id']) if created_sess else 0
+        else:
+            execute("UPDATE coe_sessions SET held = 1 WHERE id = %s", [post_sid])
+
+        enrolled = rows(
+            "SELECT id FROM coe_enrollments WHERE batch_id = %s AND status = 'registered'",
+            [post_bid],
+        )
+        present_ids = {
+            int(x) for x in request.POST.getlist('present_enrollment_ids') if str(x).isdigit()
+        }
+        for enr in enrolled:
+            eid = int(enr['id'])
+            is_present = 1 if eid in present_ids else 0
+            existing_att = one(
+                "SELECT id FROM coe_attendance WHERE session_id = %s AND enrollment_id = %s",
+                [post_sid, eid],
+            )
+            if existing_att:
+                execute(
+                    "UPDATE coe_attendance SET present = %s WHERE id = %s",
+                    [is_present, int(existing_att['id'])],
+                )
+            else:
+                execute(
+                    "INSERT INTO coe_attendance(session_id, enrollment_id, present) VALUES(%s, %s, %s)",
+                    [post_sid, eid, is_present],
+                )
+
+        messages.success(request, "Attendance saved for the batch. You can now download the Excel (.xlsx) sheet.")
+        return redirect(f"/portal/attendance.php?batch={post_bid}&session={post_sid}&saved=1")
+
+    if not s:
+        now_dt = datetime.datetime.now()
+        s = {
+            'id': 0,
+            'batch_id': bid,
+            'topic': f"Attendance Sheet — {b.get('code', '-')}",
+            'session_date': datetime.date.today(),
+            'session_date_str': fmt_date(datetime.date.today()),
+            'start_time_str': now_dt.strftime('%H:%M'),
+            'end_time_str': (now_dt + datetime.timedelta(hours=1)).strftime('%H:%M'),
+        }
+    else:
+        s['session_date_str'] = fmt_date(s.get('session_date'))
+        s['start_time_str'] = fmt_time(s.get('start_time'))
+        s['end_time_str'] = fmt_time(s.get('end_time'))
+
+    s_time_display = (
+        f"{s['start_time_str']}–{s['end_time_str']}"
+        if s.get('start_time_str') and s.get('end_time_str')
+        else (s.get('start_time_str') or datetime.datetime.now().strftime('%H:%M'))
+    )
+
+    for bs in batch_sessions:
+        bs['session_date_str'] = fmt_date(bs.get('session_date'))
+        st_str = fmt_time(bs.get('start_time'))
+        et_str = fmt_time(bs.get('end_time'))
+        bs['time_str'] = f"{st_str}–{et_str}" if st_str and et_str else (st_str or '-')
+
+    students_list = []
+    present_today_count = 0
+    absent_today_count = 0
+    pct_sum = 0.0
+
+    if bid:
+        students_list = rows(
+            """
+            SELECT e.id,
+                   u.name,
+                   u.email,
+                   cur_att.present AS current_present,
+                   COUNT(a.id) AS total_sessions,
+                   COALESCE(SUM(CASE WHEN a.present = 1 THEN 1 ELSE 0 END), 0) AS present_count
+            FROM coe_enrollments e
+            JOIN coe_users u ON u.id = e.user_id
+            LEFT JOIN coe_attendance cur_att
+                   ON cur_att.enrollment_id = e.id AND cur_att.session_id = %s
+            LEFT JOIN coe_attendance a
+                   ON a.enrollment_id = e.id
+            LEFT JOIN coe_sessions ses
+                   ON ses.id = a.session_id AND ses.batch_id = e.batch_id
+            WHERE e.batch_id = %s AND e.status = 'registered'
+            GROUP BY e.id, u.name, u.email, cur_att.present
+            ORDER BY u.name ASC, e.id ASC
+            """,
+            [int(s.get('id') or 0), bid],
+        )
+        for idx, st in enumerate(students_list, start=1):
+            tot = int(st.get('total_sessions') or 0)
+            pres = int(st.get('present_count') or 0)
+            pct = round((pres * 100.0 / tot), 1) if tot > 0 else 0.0
+            checked = (st.get('current_present') == 1)
+            if checked:
+                present_today_count += 1
+            else:
+                absent_today_count += 1
+            pct_sum += pct
+            st['sr_no'] = idx
+            st['present_count'] = pres
+            st['total_sessions'] = tot
+            st['attendance_pct'] = pct
+            st['is_present_checked'] = checked
+            st['status_label'] = 'Present' if checked else 'Absent'
+            st['time_display'] = s_time_display
+
+    sheet_rows = []
+    if bid:
+        raw_sheet = rows(
+            """
+            SELECT ses.id AS session_id,
+                   ses.session_date,
+                   ses.topic,
+                   ses.start_time,
+                   ses.end_time,
+                   e.id AS enrollment_id,
+                   u.name AS student_name,
+                   a.present
+            FROM coe_enrollments e
+            JOIN coe_users u ON u.id = e.user_id
+            JOIN coe_sessions ses ON ses.batch_id = e.batch_id
+            LEFT JOIN coe_attendance a ON a.enrollment_id = e.id AND a.session_id = ses.id
+            WHERE e.batch_id = %s AND e.status = 'registered'
+            ORDER BY ses.session_date DESC, ses.id DESC, u.name ASC
+            """,
+            [bid],
+        )
+        for r_idx, rr in enumerate(raw_sheet, start=1):
+            st_s = fmt_time(rr.get('start_time'))
+            et_s = fmt_time(rr.get('end_time'))
+            t_disp = f"{st_s}–{et_s}" if st_s and et_s else (st_s or '-')
+            is_p = (rr.get('present') == 1)
+            sheet_rows.append({
+                'row_no': r_idx,
+                'session_id': int(rr['session_id']),
+                'enrollment_id': int(rr['enrollment_id']),
+                'date_str': fmt_date(rr.get('session_date')),
+                'session_name': rr.get('topic') or '-',
+                'student_name': rr.get('student_name') or '-',
+                'status': 'Present' if is_p else 'Absent',
+                'is_present': is_p,
+                'time_str': t_disp,
+            })
+
+    total_students_count = len(students_list)
+    avg_attendance_pct = round((pct_sum / total_students_count), 1) if total_students_count > 0 else 0.0
+
+    if request.GET.get('export') == 'xlsx':
+        xlsx_headers = [
+            "Date",
+            "Session",
+            "Name of Student",
+            "Present / Absent",
+            "Time",
+            "Course",
+            "Batch Code",
+        ]
+        xlsx_rows = []
+        if sheet_rows:
+            for sr in sheet_rows:
+                xlsx_rows.append([
+                    sr['date_str'],
+                    sr['session_name'],
+                    sr['student_name'],
+                    sr['status'],
+                    sr['time_str'],
+                    b.get('course_title') or '',
+                    b.get('code') or '',
+                ])
+        else:
+            for st in students_list:
+                xlsx_rows.append([
+                    s.get('session_date_str') or '',
+                    s.get('topic') or '',
+                    st['name'],
+                    st['status_label'],
+                    s_time_display,
+                    b.get('course_title') or '',
+                    b.get('code') or '',
+                ])
+        xlsx_bytes = _build_xlsx_bytes(
+            xlsx_headers,
+            xlsx_rows,
+            sheet_name="Batch Attendance",
+        )
+        fname = f"batch_attendance_{b.get('code') or 'batch'}.xlsx".replace(" ", "_")
+        resp_xlsx = HttpResponse(
+            xlsx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp_xlsx["Content-Disposition"] = f'attachment; filename="{fname}"'
+        return resp_xlsx
+
     return render(
         request,
         'portal/attendance.html',
         {
-            'page_title': f"Attendance · {b['code']}",
+            'page_title': f"Attendance Sheet · {b.get('code', '-')}" if bid else 'Attendance Sheet',
             's': s,
+            's_time_display': s_time_display,
             'b': b,
+            'trainer_name': u.get('name') or '-',
+            'trainer_batches': t_batches,
+            'batch_sessions': batch_sessions,
             'students_list': students_list,
+            'sheet_rows': sheet_rows,
+            'total_students_count': total_students_count,
+            'present_today_count': present_today_count,
+            'absent_today_count': absent_today_count,
+            'avg_attendance_pct': avg_attendance_pct,
+            'today_str': datetime.date.today().isoformat(),
+            'just_saved': request.GET.get('saved') == '1',
+            'new_session_mode': new_session_mode,
         },
     )
 

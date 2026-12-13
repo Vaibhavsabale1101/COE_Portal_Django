@@ -1,39 +1,223 @@
 {% extends 'portal/base.html' %}
 {% block content %}
+<section class="panel no-print">
+  <form method="get" class="filter" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
+    {% if trainer_batches %}
+    <label>Assigned Course / Batch
+      <select name="batch" onchange="this.form.submit()">
+        {% for tb in trainer_batches %}
+          <option value="{{ tb.id }}" {% if b.id == tb.id %}selected{% endif %}>{{ tb.code }}{% if tb.course_title %} · {{ tb.course_title }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    {% if batch_sessions %}
+    <label>Session
+      <select name="session" onchange="this.form.submit()">
+        {% for bs in batch_sessions %}
+          <option value="{{ bs.id }}" {% if s.id == bs.id %}selected{% endif %}>{{ bs.session_date_str }} · {{ bs.topic }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <a class="button" href="/portal/attendance.php?batch={{ b.id }}&new_session=1">+ New session</a>
+    <a class="button primary" href="/portal/attendance.php?batch={{ b.id }}&session={{ s.id }}&export=xlsx">Download Excel (.xlsx)</a>
+    <button type="button" data-print>Print report</button>
+  </form>
+</section>
+
+{% include 'portal/report_heading.html' with doc_label='WHOLE-BATCH ATTENDANCE SHEET' %}
+<p class="report-context">
+  Course: <strong>{{ b.course_title }}</strong> · Batch: <strong>{{ b.code }}</strong> · Trainer: <strong>{{ trainer_name }}</strong> · Generated {{ now_ist }} IST
+</p>
+
+<div class="metrics">
+  <article><span>Registered students</span><strong id="metricTotal">{{ total_students_count }}</strong></article>
+  <article><span>Present (selected session)</span><strong id="metricPresent">{{ present_today_count }}</strong></article>
+  <article><span>Absent (selected session)</span><strong id="metricAbsent">{{ absent_today_count }}</strong></article>
+  <article><span>Class average attendance</span><strong>{{ avg_attendance_pct }}%</strong></article>
+</div>
+
 <section class="panel">
-  <h2>{{ s.topic }}</h2>
-  <p>{{ s.session_date_str }} · {{ s.start_time_str }}–{{ s.end_time_str }}</p>
-  <p class="muted">Choose present or absent for every student. Saving marks the session as held. Only held sessions count towards attendance; every session has equal weight.</p>
-  <form action="/portal/action.php" method="post">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+    <div>
+      <h2 style="margin:0;">Mark Attendance — {{ s.topic }}</h2>
+      <p class="muted" style="margin:0.25rem 0 0;">Date: <strong>{{ s.session_date_str }}</strong> · Time: <strong>{{ s_time_display }}</strong> · Tick <strong>Present</strong> for present students; unticked = Absent.</p>
+    </div>
+    <div class="no-print" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+      <input type="search" id="markSearch" placeholder="Filter student name..." style="max-width:200px;">
+      <button type="button" onclick="setAllChecks(true)">Mark all present</button>
+      <button type="button" onclick="setAllChecks(false)">Clear all</button>
+    </div>
+  </div>
+
+  <form method="post" style="margin-top:0.9rem;">
     {% csrf_token %}
-    <input type="hidden" name="action" value="attendance">
+    <input type="hidden" name="batch_id" value="{{ b.id }}">
     <input type="hidden" name="session_id" value="{{ s.id }}">
+
+    {% if not s.id %}
+    <div class="formgrid" style="margin-bottom:1rem;">
+      <label>Session<input type="text" name="session_topic" value="Lecture / Lab Session" required maxlength="200"></label>
+      <label>Date<input type="date" name="session_date" value="{{ today_str }}" required></label>
+      <label>Start Time<input type="time" name="start_time" value="{{ s.start_time_str }}"></label>
+      <label>End Time<input type="time" name="end_time" value="{{ s.end_time_str }}"></label>
+    </div>
+    {% endif %}
+
     <div class="tablewrap">
-      <table>
-        <thead><tr><th>Student</th><th>Attendance</th></tr></thead>
+      <table id="markTable">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Session</th>
+            <th>Name of Student</th>
+            <th>Present</th>
+            <th>Time</th>
+            <th>Present %</th>
+          </tr>
+        </thead>
         <tbody>
           {% for st in students_list %}
-          <tr>
-            <td>{{ st.name }} · #{{ st.id }}</td>
+          <tr class="mark-row" data-name="{{ st.name|lower }}">
+            <td>{{ s.session_date_str }}</td>
+            <td>{{ s.topic }}</td>
+            <td><strong>{{ st.name }}</strong></td>
             <td>
-              <label class="sr-only" for="a{{ st.id }}">Attendance for {{ st.name }}</label>
-              <select id="a{{ st.id }}" name="attendance[{{ st.id }}]" required>
-                <option value="">Select</option>
-                <option value="1" {% if st.present == 1 %}selected{% endif %}>Present</option>
-                <option value="0" {% if st.present == 0 %}selected{% endif %}>Absent</option>
-              </select>
+              <label style="display:inline-flex;align-items:center;gap:0.45rem;cursor:pointer;font-weight:600;">
+                <input type="checkbox"
+                       class="present-cb"
+                       name="present_enrollment_ids"
+                       value="{{ st.id }}"
+                       {% if st.is_present_checked %}checked{% endif %}
+                       onchange="updateMarkCounters()">
+                <span class="pres-text">{% if st.is_present_checked %}Present{% else %}Absent{% endif %}</span>
+              </label>
             </td>
+            <td>{{ s_time_display }}</td>
+            <td><strong>{{ st.attendance_pct }}%</strong> <span class="muted">({{ st.present_count }}/{{ st.total_sessions }})</span></td>
           </tr>
+          {% empty %}
+          <tr><td colspan="6">No registered students found for this course batch.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
-    <button class="primary">Save attendance</button>
-    {% if b.id %}
-      <a href="/portal/batch.php?id={{ b.id }}">Back to batch</a>
-    {% else %}
-      <a href="/portal/trainer.php">Back to trainer workspace</a>
-    {% endif %}
+
+    <div class="no-print" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;margin-top:1rem;">
+      <button class="primary" type="submit">Save attendance</button>
+      <a class="button primary" href="/portal/attendance.php?batch={{ b.id }}&session={{ s.id }}&export=xlsx">Download Excel (.xlsx)</a>
+      <button type="button" data-print>Print / Save PDF</button>
+    </div>
   </form>
 </section>
+
+<section class="panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+    <div>
+      <h2 style="margin:0;">Batch Attendance Sheet (Excel View)</h2>
+      <p class="muted" style="margin:0.25rem 0 0;">Whole-batch attendance entries across sessions for <strong>{{ b.course_title }} ({{ b.code }})</strong>.</p>
+    </div>
+    <div class="no-print" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+      <input type="search" id="sheetSearch" placeholder="Search date, session, student..." style="max-width:240px;">
+      <select id="sheetStatusFilter" style="max-width:160px;">
+        <option value="all">All (Present & Absent)</option>
+        <option value="Present">Present only</option>
+        <option value="Absent">Absent only</option>
+      </select>
+      <a class="button primary" href="/portal/attendance.php?batch={{ b.id }}&session={{ s.id }}&export=xlsx">Download Excel (.xlsx)</a>
+    </div>
+  </div>
+
+  <div class="tablewrap" style="margin-top:0.85rem;">
+    <table id="excelSheetTable">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Session</th>
+          <th>Name of Student</th>
+          <th>Present / Absent</th>
+          <th>Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sr in sheet_rows %}
+        <tr class="sheet-row"
+            data-search="{{ sr.date_str|lower }} {{ sr.session_name|lower }} {{ sr.student_name|lower }}"
+            data-status="{{ sr.status }}">
+          <td>{{ sr.date_str }}</td>
+          <td>{{ sr.session_name }}</td>
+          <td><strong>{{ sr.student_name }}</strong></td>
+          <td>
+            {% if sr.is_present %}
+              <span style="color:#15803d;font-weight:600;">Present</span>
+            {% else %}
+              <span style="color:#b91c1c;font-weight:600;">Absent</span>
+            {% endif %}
+          </td>
+          <td>{{ sr.time_str }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">No attendance rows recorded yet for this batch. Save attendance above to populate the sheet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% include 'portal/signature_blocks.html' %}
+
+<script>
+function updateMarkCounters() {
+  const rows = document.querySelectorAll('#markTable tbody tr.mark-row');
+  const q = (document.getElementById('markSearch')?.value || '').trim().toLowerCase();
+  let pres = 0;
+  let abs = 0;
+  rows.forEach(row => {
+    const cb = row.querySelector('.present-cb');
+    const lbl = row.querySelector('.pres-text');
+    const isP = cb && cb.checked;
+    if (isP) {
+      pres += 1;
+      if (lbl) { lbl.textContent = 'Present'; lbl.style.color = '#15803d'; }
+    } else {
+      abs += 1;
+      if (lbl) { lbl.textContent = 'Absent'; lbl.style.color = '#b91c1c'; }
+    }
+    const nm = row.getAttribute('data-name') || '';
+    row.style.display = (!q || nm.includes(q)) ? '' : 'none';
+  });
+  const elP = document.getElementById('metricPresent');
+  const elA = document.getElementById('metricAbsent');
+  if (elP) elP.textContent = pres;
+  if (elA) elA.textContent = abs;
+}
+
+function setAllChecks(state) {
+  document.querySelectorAll('#markTable tbody tr.mark-row').forEach(row => {
+    if (row.style.display !== 'none') {
+      const cb = row.querySelector('.present-cb');
+      if (cb) cb.checked = state;
+    }
+  });
+  updateMarkCounters();
+}
+
+function filterSheetRows() {
+  const q = (document.getElementById('sheetSearch')?.value || '').trim().toLowerCase();
+  const st = document.getElementById('sheetStatusFilter')?.value || 'all';
+  document.querySelectorAll('#excelSheetTable tbody tr.sheet-row').forEach(row => {
+    const hay = row.getAttribute('data-search') || '';
+    const rSt = row.getAttribute('data-status') || '';
+    const okQ = !q || hay.includes(q);
+    const okS = (st === 'all') || (rSt === st);
+    row.style.display = (okQ && okS) ? '' : 'none';
+  });
+}
+
+document.getElementById('markSearch')?.addEventListener('input', updateMarkCounters);
+document.getElementById('sheetSearch')?.addEventListener('input', filterSheetRows);
+document.getElementById('sheetStatusFilter')?.addEventListener('change', filterSheetRows);
+updateMarkCounters();
+</script>
 {% endblock %}
