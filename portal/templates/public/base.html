@@ -24,6 +24,7 @@
     </div>
 </div>
 
+
 <header>
     <div class="wrap brandrow">
 
@@ -43,49 +44,13 @@
             Course registration
         </a>
 
-<<<<<<< Updated upstream
-                    <div class="dropdown" id="lab-menu">
-                        <a href="/simulation.php">Engineering Simulation Lab</a>
-                        <a href="/additive.php">Additive Manufacturing Lab</a>
-                        <a href="/esdm.php">ESDM Lab</a>
-                    </div>
-                </div>
-            {% else %}
-                <a href="{{ url }}"
-                   {% if current_path == url %}class="active" aria-current="page"{% endif %}>
-                    {{ label }}
-                </a>
-            {% endif %}
-        {% endfor %}
-
-        <!-- LOGIN / PORTAL ACCESS -->
-        <div class="navgroup">
-            <a href="/portal/login.php"
-               {% if current_path == '/portal/login.php' %}
-               class="active" aria-current="page"
-               {% endif %}>
-                Login / Portal Access
-            </a>
-
-            <button class="lab-toggle"
-                    aria-expanded="false"
-                    aria-controls="portal-menu"
-                    aria-label="Show portal login options">⌄</button>
-
-            <div class="dropdown" id="portal-menu">
-                <a href="/portal/login.php?portal=admin">Admin Login</a>
-                <a href="/portal/login.php?portal=student">Student Login</a>
-                <a href="/portal/login.php?portal=trainer">Trainer Login</a>
-            </div>
-        </div>
-=======
+        <!-- MOBILE MENU BUTTON -->
         <button class="menu-toggle"
                 type="button"
                 aria-controls="navigation"
                 aria-expanded="false">
             Menu
         </button>
->>>>>>> Stashed changes
 
     </div>
 
@@ -116,17 +81,9 @@
                         </button>
 
                         <div class="dropdown" id="lab-menu">
-                            <a href="/simulation.php">
-                                Engineering Simulation Lab
-                            </a>
-
-                            <a href="/additive.php">
-                                Additive Manufacturing Lab
-                            </a>
-
-                            <a href="/esdm.php">
-                                ESDM Lab
-                            </a>
+                            <a href="/simulation.php">Engineering Simulation Lab</a>
+                            <a href="/additive.php">Additive Manufacturing Lab</a>
+                            <a href="/esdm.php">ESDM Lab</a>
                         </div>
 
                     </div>
@@ -143,7 +100,6 @@
                 {% endif %}
 
             {% endfor %}
-
 
             <!-- LOGIN / PORTAL ACCESS DROPDOWN -->
             <div class="navgroup">
@@ -165,7 +121,6 @@
                 </button>
 
                 <div class="dropdown" id="portal-menu">
-
                     <a href="/portal/login.php?portal=admin">
                         Admin Login
                     </a>
@@ -174,6 +129,9 @@
                         Student Login
                     </a>
 
+                    <a href="/portal/login.php?portal=trainer">
+                        Trainer Login
+                    </a>
                 </div>
 
             </div>
@@ -181,6 +139,7 @@
         </div>
     </nav>
 </header>
+
 
 
 <main id="main">

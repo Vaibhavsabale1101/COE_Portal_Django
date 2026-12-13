@@ -53,14 +53,19 @@ def _is_trainer(u):
 def _trainer_batches(u):
     if not _is_trainer(u) or not u.get('id'):
         return []
+
     _ensure_trainer_courses_table()
+
     return rows(
         """
-        SELECT b.*, c.title AS course_title,
-               (SELECT COUNT(*) FROM coe_enrollments e WHERE e.batch_id = b.id AND e.status = 'registered') AS enrolled_count
+        SELECT DISTINCT b.*, c.title AS course_title,
+               (SELECT COUNT(*) FROM coe_enrollments e
+                WHERE e.batch_id = b.id
+                  AND e.status = 'registered') AS enrolled_count
         FROM coe_batches b
         JOIN coe_courses c ON c.id = b.course_id
-        INNER JOIN coe_trainer_courses tc ON tc.course_id = b.course_id
+        INNER JOIN coe_trainer_courses tc
+            ON tc.course_id = b.course_id
         WHERE tc.trainer_user_id = %s
         ORDER BY b.id DESC
         """,
@@ -391,6 +396,8 @@ def portal_index(request):
     u, resp = _require_user(request)
     if resp:
         return resp
+    if u['role'] == 'trainer':
+        return redirect('/portal/trainer.php')
     if u['role'] == 'admin':
         col = int(value('SELECT COALESCE(SUM(amount_paise), 0) FROM coe_payments WHERE voided_at IS NULL') or 0)
         exp = int(value('SELECT COALESCE(SUM(amount_paise), 0) FROM coe_expenses WHERE voided_at IS NULL') or 0)
@@ -1241,7 +1248,29 @@ def portal_audit(request):
             'next_page': page + 1,
         },
     )
+def verify_gpkp_student(roll_number):
+    roll_number = (roll_number or '').strip().upper()
 
+    if not roll_number:
+        raise ValueError('Please enter your GPKP roll number.')
+
+    student = one(
+        """
+        SELECT id, roll_number, student_name
+        FROM coe_college_students
+        WHERE UPPER(roll_number) = %s
+          AND is_active = 1
+        LIMIT 1
+        """,
+        [roll_number],
+    )
+
+    if not student:
+        raise ValueError(
+            'Invalid roll number or you are not an active GPKP student.'
+        )
+
+    return student
 def portal_action(request):
     u, resp = _require_user(request)
     if resp:
@@ -1315,13 +1344,108 @@ def portal_action(request):
                 enrolled_cnt = int(value("SELECT COUNT(*) FROM coe_enrollments WHERE batch_id = %s AND status = 'registered'", [bid]) or 0)
                 if enrolled_cnt >= int(b['capacity']):
                     raise ValueError('This batch is full.')
-                execute('INSERT INTO coe_enrollments(user_id, batch_id, fee_paise) VALUES(%s, %s, %s)', [u['id'], bid, b['fee_paise']])
-                new_enr = one('SELECT id FROM coe_enrollments WHERE user_id = %s AND batch_id = %s', [u['id'], bid])
-                ref_input = (request.POST.get('referral_code') or '').strip()
-                if new_enr and ref_input:
-                    _apply_referral_code_to_enrollment(u['id'], new_enr['id'], ref_input)
+
+                # Student category and GPKP discount
+                student_category = (
+                    request.POST.get('student_category') or ''
+                ).strip().lower()
+
+                if student_category not in ('college', 'external'):
+                    raise ValueError('Please select your student category.')
+
+                roll_number = None
+
+                # Verify GPKP students against the active college-student list.
+                if student_category == 'college':
+                    roll_number = (
+                        request.POST.get('college_roll_number') or ''
+                    ).strip().upper()
+
+                    verify_gpkp_student(roll_number)
+
+                    if (request.POST.get('referral_code') or '').strip():
+                        raise ValueError(
+                            'GPKP student discount and referral discount '
+                            'cannot be combined.'
+                        )
+
+                # Store all fees in paise, matching the existing portal schema.
+                original_fee = int(b['fee_paise'])
+                discount_pct = 50 if student_category == 'college' else 0
+                discount_type = 'gpkp' if student_category == 'college' else 'none'
+                discount_amount = int(round(original_fee * discount_pct / 100))
+                final_fee = original_fee - discount_amount
+
+                execute(
+                    """
+                    INSERT INTO coe_enrollments
+                    (
+                        user_id,
+                        batch_id,
+                        fee_paise,
+                        original_fee_paise,
+                        discount_type,
+                        discount_pct,
+                        discount_paise,
+                        student_category,
+                        college_roll_number
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    [
+                        u['id'],
+                        bid,
+                        final_fee,
+                        original_fee,
+                        discount_type,
+                        discount_pct,
+                        discount_amount,
+                        student_category,
+                        roll_number,
+                    ],
+                )
+
+                new_enr = one(
+                    """
+                    SELECT id
+                    FROM coe_enrollments
+                    WHERE user_id = %s AND batch_id = %s
+                    """,
+                    [u['id'], bid],
+                )
+
+                # Referral codes remain available to external students only.
+                ref_input = (
+                    request.POST.get('referral_code') or ''
+                ).strip()
+
+                if ref_input:
+                    if student_category != 'external':
+                        raise ValueError(
+                            'Referral discount cannot be combined with '
+                            'GPKP discount.'
+                        )
+
+                    if not new_enr:
+                        raise ValueError(
+                            'Registration was not created. Please try again.'
+                        )
+
+                    ok, referral_message = _apply_referral_code_to_enrollment(
+                        u['id'],
+                        new_enr['id'],
+                        ref_input,
+                    )
+                    if not ok:
+                        raise ValueError(referral_message)
+
+                # Audit every successful registration, with or without referral.
                 audit(request, 'student_registered', f'Batch {bid}')
-            messages.success(request, 'Registration confirmed. Your fee details are shown in My dashboard.')
+
+            messages.success(
+                request,
+                'Registration confirmed. Your fee details are shown in My dashboard.'
+            )
             return redirect('/portal/')
 
         if u['role'] != 'admin':
@@ -1827,32 +1951,48 @@ def portal_trainer(request):
             edit_tid_raw = (request.POST.get('trainer_id') or '').strip()
             existing = None
             if edit_tid_raw.isdigit():
-                existing = one("SELECT id, role FROM coe_users WHERE id = %s AND role = 'trainer'", [int(edit_tid_raw)])
-            if not existing:
-                existing = one("SELECT id, role FROM coe_users WHERE email = %s", [t_email])
+                existing = one(
+                    "SELECT id, role FROM coe_users WHERE id = %s AND role = 'trainer'",
+                    [int(edit_tid_raw)],
+                )
+                if not existing:
+                    messages.error(request, 'The trainer account selected for editing was not found.')
+                    return redirect('/portal/trainer.php')
+
+            # Never promote an existing student/admin account just because its email was entered here.
+            email_owner = one("SELECT id, role FROM coe_users WHERE email = %s", [t_email])
+            if email_owner and (not existing or int(email_owner['id']) != int(existing['id'])):
+                messages.error(request, 'This email address is already used by another account. Use a different email address.')
+                return redirect('/portal/trainer.php')
+
             if existing:
                 trainer_uid = int(existing['id'])
                 if t_pw:
                     execute(
-                        "UPDATE coe_users SET name = %s, email = %s, role = 'trainer', phone = %s, password_hash = %s WHERE id = %s",
+                        "UPDATE coe_users SET name = %s, email = %s, phone = %s, password_hash = %s WHERE id = %s AND role = 'trainer'",
                         [t_name, t_email, t_phone, make_password(t_pw), trainer_uid],
                     )
-                    messages.success(request, f"Updated trainer {t_name} ({t_email}) and set new password: {t_pw}")
+                    messages.success(request, f"Updated trainer {t_name} ({t_email}). Password updated successfully.")
                 else:
                     execute(
-                        "UPDATE coe_users SET name = %s, email = %s, role = 'trainer', phone = %s WHERE id = %s",
+                        "UPDATE coe_users SET name = %s, email = %s, phone = %s WHERE id = %s AND role = 'trainer'",
                         [t_name, t_email, t_phone, trainer_uid],
                     )
                     messages.success(request, f"Updated trainer {t_name} ({t_email}). Existing password unchanged.")
             else:
-                pw_to_use = t_pw or 'Trainer@123'
+                if not t_pw:
+                    messages.error(request, 'Set an initial password when creating a new trainer account.')
+                    return redirect('/portal/trainer.php')
                 execute(
                     "INSERT INTO coe_users(name, email, password_hash, role, phone) VALUES(%s, %s, %s, 'trainer', %s)",
-                    [t_name, t_email, make_password(pw_to_use), t_phone],
+                    [t_name, t_email, make_password(t_pw), t_phone],
                 )
-                created = one("SELECT id FROM coe_users WHERE email = %s", [t_email])
+                created = one("SELECT id FROM coe_users WHERE email = %s AND role = 'trainer'", [t_email])
+                if not created:
+                    messages.error(request, 'Trainer account could not be created. Please try again.')
+                    return redirect('/portal/trainer.php')
                 trainer_uid = int(created['id'])
-                messages.success(request, f"Created trainer {t_name} ({t_email}) · Initial Password: {pw_to_use}")
+                messages.success(request, f"Created trainer {t_name} ({t_email}). Share the initial password securely.")
 
             execute("DELETE FROM coe_trainer_courses WHERE trainer_user_id = %s", [trainer_uid])
             for cid in selected_cids:

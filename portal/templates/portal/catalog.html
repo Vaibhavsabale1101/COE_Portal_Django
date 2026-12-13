@@ -1,44 +1,366 @@
+
 {% extends 'portal/base.html' %}
 {% block content %}
+<style>
+  /* =====================================
+   STUDENT CATEGORY SELECTION
+===================================== */
+
+.student-category-section {
+    margin: 18px 0;
+}
+
+.student-category-section h3 {
+    font-size: 17px;
+    margin-bottom: 12px;
+}
+
+.student-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 10px;
+    border: 1px solid #d7dee8;
+    border-radius: 10px;
+    background: #ffffff;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.student-option:hover {
+    border-color: #2563eb;
+    background: #f8faff;
+}
+
+.student-option input[type="radio"] {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    margin: 0;
+    accent-color: #2563eb;
+    cursor: pointer;
+}
+
+.student-option span {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.student-option strong {
+    font-size: 14px;
+    color: #23334a;
+}
+
+.student-option small {
+    font-size: 12px;
+    color: #64748b;
+}
+
+/* Selected card */
+
+.student-option:has(input[type="radio"]:checked) {
+    border: 2px solid #2563eb;
+    background: #eff6ff;
+    padding: 13px 15px;
+}
+
+.student-option:has(input[type="radio"]:checked) strong {
+    color: #1d4ed8;
+}
+
+/* Roll number field */
+
+.college-roll-wrapper {
+    margin-top: 14px;
+    padding: 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+}
+
+.college-roll-wrapper[hidden] {
+    display: none !important;
+}
+
+.college-roll-wrapper label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 7px;
+}
+
+.college-roll-wrapper input {
+    width: 100%;
+    max-width: 320px;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    outline: none;
+}
+
+.college-roll-wrapper input:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.college-roll-wrapper small {
+    display: block;
+    margin-top: 7px;
+    color: #64748b;
+    font-size: 12px;
+}
+
+/* Mobile */
+
+@media (max-width: 600px) {
+    .student-option {
+        padding: 12px;
+    }
+
+    .student-option strong {
+        font-size: 13px;
+    }
+}
+</style>
+
 <p>Select a batch to register. Payment is recorded by COE staff after verification.</p>
+
 <div class="coursegrid">
+
   {% for b in batch_list %}
     <article class="panel">
+
       <span class="badge">{{ b.domain }}</span>
+
       <h2>{{ b.title }}</h2>
+
       <p>{{ b.description|linebreaksbr }}</p>
+
       <dl>
-        <dt>Batch</dt><dd>{{ b.code }}</dd>
-        <dt>Dates</dt><dd>{{ b.start_date_str }} to {{ b.end_date_str }}</dd>
-        <dt>Venue / trainer</dt><dd>{{ b.venue }} / {{ b.trainer }}</dd>
-        <dt>Fee</dt><dd>{{ b.fee_inr }}</dd>
-        <dt>Register by</dt><dd>{{ b.registration_deadline_str }}</dd>
-        <dt>Seats remaining</dt><dd>{{ b.seats_remaining }}</dd>
-        <dt>Certificate criteria</dt><dd>{{ b.attendance_min }}% attendance, {{ b.pass_min }}% exam marks and full payment</dd>
+        <dt>Batch</dt>
+        <dd>{{ b.code }}</dd>
+
+        <dt>Dates</dt>
+        <dd>{{ b.start_date_str }} to {{ b.end_date_str }}</dd>
+
+        <dt>Venue / trainer</dt>
+        <dd>{{ b.venue }} / {{ b.trainer }}</dd>
+
+        <dt>Fee</dt>
+        <dd>{{ b.fee_inr }}</dd>
+
+        <dt>Register by</dt>
+        <dd>{{ b.registration_deadline_str }}</dd>
+
+        <dt>Seats remaining</dt>
+        <dd>{{ b.seats_remaining }}</dd>
+
+        <dt>Certificate criteria</dt>
+        <dd>
+          {{ b.attendance_min }}% attendance,
+          {{ b.pass_min }}% exam marks and full payment
+        </dd>
       </dl>
+
       <details>
         <summary>Session schedule</summary>
+
         {% for s in b.sessions %}
-          <p>{{ s.session_date_str }} · {{ s.start_time_str }}–{{ s.end_time_str }} · {{ s.topic }}</p>
+          <p>
+            {{ s.session_date_str }} ·
+            {{ s.start_time_str }}–{{ s.end_time_str }} ·
+            {{ s.topic }}
+          </p>
         {% empty %}
           <p>Detailed session timings will be announced by the COE.</p>
         {% endfor %}
+
       </details>
+
       {% if is_student %}
-        <form action="/portal/action.php" method="post">
+
+        <form action="/portal/action.php" method="post" class="enrollment-form">
+
           {% csrf_token %}
+
           <input type="hidden" name="action" value="enroll">
-                <div style="margin:0.6rem 0;"><label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">Referral code (optional — 1-time use)</label><input type="text" name="referral_code" placeholder="e.g. COE-R1-A1B2C3" style="width:100%;max-width:240px;padding:0.4rem 0.6rem;border:1px solid #cbd5e1;border-radius:6px;text-transform:uppercase;"></div>
           <input type="hidden" name="batch_id" value="{{ b.id }}">
-          <button class="primary" {% if b.is_full %}disabled{% endif %}>{% if b.is_full %}Batch full{% else %}Register for this batch{% endif %}</button>
+
+          <!-- STUDENT CATEGORY -->
+
+          <div class="student-category-section">
+
+            <h3>Select Student Category</h3>
+
+            <label class="student-option">
+              <input
+                type="radio"
+                name="student_category"
+                value="college"
+                required
+              >
+              <span>
+                <strong>College Student (GPKP)</strong>
+                <small>Get 50% discount after roll number verification.</small>
+              </span>
+            </label>
+
+            <label class="student-option">
+              <input
+                type="radio"
+                name="student_category"
+                value="external"
+              >
+              <span>
+                <strong>External Student</strong>
+                <small>Pay the regular course fee.</small>
+              </span>
+            </label>
+
+            <!-- GPKP ROLL NUMBER -->
+
+            <div class="college-roll-wrapper" hidden>
+
+              <label for="college_roll_number_{{ b.id }}">
+                GPKP Roll Number
+              </label>
+
+              <input
+                type="text"
+                name="college_roll_number"
+                id="college_roll_number_{{ b.id }}"
+                placeholder="Enter your GPKP roll number"
+                autocomplete="off"
+              >
+
+              <small>
+                Your roll number will be verified against the college student records.
+              </small>
+
+            </div>
+
+          </div>
+
+          <!-- REFERRAL CODE -->
+
+          <div style="margin:0.8rem 0;">
+
+            <label
+              for="referral_code_{{ b.id }}"
+              style="display:block;font-size:0.85rem;margin-bottom:0.25rem;"
+            >
+              Referral code (optional — 1-time use)
+            </label>
+
+            <input
+              type="text"
+              name="referral_code"
+              id="referral_code_{{ b.id }}"
+              placeholder="e.g. COE-R1-A1B2C3"
+              style="width:100%;max-width:240px;padding:0.4rem 0.6rem;border:1px solid #cbd5e1;border-radius:6px;text-transform:uppercase;"
+            >
+
+            <small>
+              GPKP student discount and referral discount cannot be combined.
+            </small>
+
+          </div>
+
+          <!-- REGISTER BUTTON -->
+
+          <button
+            class="primary"
+            type="submit"
+            {% if b.is_full %}disabled{% endif %}
+          >
+            {% if b.is_full %}
+              Batch full
+            {% else %}
+              Register for this batch
+            {% endif %}
+          </button>
+
         </form>
+
       {% elif not portal_user %}
-        <a class="button primary" href="/portal/signup.php">Create account to register</a>
+
+        <a class="button primary" href="/portal/signup.php">
+          Create account to register
+        </a>
+
       {% endif %}
+
     </article>
+
   {% endfor %}
+
 </div>
+
 {% if not batch_list %}
-  <div class="empty">No batches are currently open for registration. Please contact the COE for upcoming courses.</div>
+
+  <div class="empty">
+    No batches are currently open for registration.
+    Please contact the COE for upcoming courses.
+  </div>
+
 {% endif %}
+
+
+<!-- STUDENT CATEGORY JAVASCRIPT -->
+
+<script>
+
+document.addEventListener('DOMContentLoaded', function () {
+
+  const forms = document.querySelectorAll('.enrollment-form');
+
+  forms.forEach(function (form) {
+
+    const categoryOptions = form.querySelectorAll(
+      'input[name="student_category"]'
+    );
+
+    const rollWrapper = form.querySelector(
+      '.college-roll-wrapper'
+    );
+
+    const rollInput = form.querySelector(
+      'input[name="college_roll_number"]'
+    );
+
+    function updateStudentCategory() {
+
+      const selected = form.querySelector(
+        'input[name="student_category"]:checked'
+      );
+
+      const isCollege =
+        selected && selected.value === 'college';
+
+      rollWrapper.hidden = !isCollege;
+
+      rollInput.required = isCollege;
+
+      if (!isCollege) {
+        rollInput.value = '';
+      }
+
+    }
+
+    categoryOptions.forEach(function (option) {
+
+      option.addEventListener('change', updateStudentCategory);
+
+    });
+
+    updateStudentCategory();
+
+  });
+
+});
+
+</script>
+
 {% endblock %}
