@@ -1809,10 +1809,14 @@ def portal_trainer(request):
             if not is_adm:
                 messages.error(request, 'Only an administrator can create or update trainer accounts.')
                 return redirect('/portal/trainer.php')
-            t_name = inp(request.POST, 'trainer_name', 120)
-            t_email = inp(request.POST, 'trainer_email', 190).lower()
-            t_pw = str(request.POST.get('trainer_password') or '').strip()
-            t_phone = inp(request.POST, 'trainer_phone', 25)
+            try:
+                t_name = inp(request.POST, 'trainer_name', 120)
+                t_email = inp(request.POST, 'trainer_email', 190).lower()
+                t_pw = str(request.POST.get('trainer_password') or '').strip()
+                t_phone = inp(request.POST, 'trainer_phone', 25)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect('/portal/trainer.php')
             raw_cids = request.POST.getlist('course_ids')
             selected_cids = sorted({int(cid) for cid in raw_cids if str(cid).isdigit()})
 
