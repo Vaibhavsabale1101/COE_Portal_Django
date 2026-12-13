@@ -1,5 +1,6 @@
 {% extends 'portal/base.html' %}
 {% block content %}
+{% if is_admin %}
 <section class="panel">
   <h2>{% if edit %}Edit batch{% else %}Schedule a batch{% endif %}</h2>
   <form action="/portal/action.php" method="post">
@@ -37,8 +38,9 @@
     <button class="primary">Save batch</button>
   </form>
 </section>
+{% endif %}
 <section class="panel">
-  <h2>All batches</h2>
+  <h2>{% if is_admin %}All batches{% else %}Assigned course batches{% endif %}</h2>
   <div class="tablewrap">
     <table>
       <thead><tr><th>Batch / Course</th><th>Dates</th><th>Fee</th><th>Seats</th><th>Status</th><th></th></tr></thead>
@@ -50,8 +52,10 @@
           <td>{{ b.fee_inr }}</td>
           <td>{{ b.enrolled }} / {{ b.capacity }}</td>
           <td>{{ b.status }}</td>
-          <td><a href="/portal/batch.php?id={{ b.id }}">Manage</a> · <a href="/portal/batches.php?edit={{ b.id }}">Edit</a></td>
+          <td><a href="/portal/batch.php?id={{ b.id }}">Manage</a>{% if is_admin %} · <a href="/portal/batches.php?edit={{ b.id }}">Edit</a>{% endif %}</td>
         </tr>
+        {% empty %}
+        <tr><td colspan="6">No batches found for your assigned courses yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>

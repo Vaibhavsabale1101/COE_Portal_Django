@@ -236,7 +236,41 @@
 </div>
 
 <div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
-  <h3 style="margin:0 0 0.75rem 0;">My Assigned Courses & Batches</h3>
+  <h3 style="margin:0 0 0.75rem 0;">{% if is_admin %}All Courses Overview{% else %}My Assigned Course(s){% endif %}</h3>
+  {% if assigned_courses %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+      <thead>
+        <tr>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Course Name</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Domain</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Course Fee</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Batches</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Students</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Collected / Due</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ac in assigned_courses %}
+        <tr>
+          <td style="padding:0.5rem 0.6rem;"><strong>{{ ac.title }}</strong></td>
+          <td style="padding:0.5rem 0.6rem;">{{ ac.domain|default:"-" }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ ac.fee_inr }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ ac.batch_count }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ ac.student_count }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ ac.collected_inr }} collected · {{ ac.balance_inr }} due</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">No course has been assigned to your trainer account yet. Please contact the administrator.</p>
+  {% endif %}
+</div>
+
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h3 style="margin:0 0 0.75rem 0;">Batches Under My Assigned Course(s)</h3>
   {% if trainer_batches %}
   <div style="overflow-x:auto;">
     <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
@@ -287,6 +321,38 @@
     </div>
     <button type="submit" class="btn btn-primary" style="padding:0.45rem 0.85rem;">Load Batch</button>
   </form>
+</div>
+
+<div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">
+  <h3 style="margin:0 0 0.75rem 0;">Sessions & Attendance — {{ active_batch.code }}</h3>
+  {% if batch_sessions %}
+  <div style="overflow-x:auto;">
+    <table class="table" style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+      <thead>
+        <tr>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Session Topic</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Date & Time</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Status</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Present</th>
+          <th style="padding:0.5rem 0.6rem;text-align:left;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sess in batch_sessions %}
+        <tr>
+          <td style="padding:0.5rem 0.6rem;"><strong>{{ sess.topic }}</strong></td>
+          <td style="padding:0.5rem 0.6rem;">{{ sess.session_date_str }} · {{ sess.start_time_str }}–{{ sess.end_time_str }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ sess.status }}</td>
+          <td style="padding:0.5rem 0.6rem;">{{ sess.present_count }} / {{ sess.marked_count }}</td>
+          <td style="padding:0.5rem 0.6rem;"><a href="/portal/attendance.php?session={{ sess.id }}">Mark Attendance</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color:#64748b;margin:0;">No sessions scheduled for {{ active_batch.code }} yet.</p>
+  {% endif %}
 </div>
 
 <div class="card" style="padding:1rem 1.25rem;margin-bottom:1rem;">

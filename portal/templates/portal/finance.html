@@ -24,6 +24,41 @@
   <article><span>Collection less expenditure</span><strong>{{ net_inr }}</strong></article>
 </div>
 <p class="muted">All-time totals for the selected batch. Voided entries are excluded. This is a cash collection summary, not a tax or profit statement.</p>
+{% if is_trainer %}
+<section class="panel">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+    <h2 style="margin:0;">Assigned Course — Student Fee & Collection Summary</h2>
+    <a class="button primary" href="/portal/finance.php?batch={{ bid }}&export=xlsx">Download Excel (.xlsx)</a>
+  </div>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Student Name</th>
+          <th>Course / Batch</th>
+          <th>Total Fee</th>
+          <th>Paid</th>
+          <th>Remaining</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sf in trainer_student_fees %}
+        <tr>
+          <td><strong>{{ sf.student_name }}</strong></td>
+          <td>{{ sf.course_title }} · {{ sf.batch_code }}</td>
+          <td>{{ sf.fee_inr }}</td>
+          <td>{{ sf.paid_inr }}</td>
+          <td><strong>{{ sf.remaining_inr }}</strong></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">No enrolled students found for your assigned course(s).</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
 <section class="panel">
   <h2>Verified collections</h2>
   <div class="tablewrap">
@@ -43,6 +78,7 @@
     </table>
   </div>
 </section>
+{% if not is_trainer %}
 <section class="panel no-print">
   <h2>Record expenditure</h2>
   <form action="/portal/action.php" method="post">
@@ -67,6 +103,7 @@
     <button class="primary">Save expenditure</button>
   </form>
 </section>
+{% endif %}
 <section class="panel">
   <h2>Expenditure ledger</h2>
   <div class="tablewrap">

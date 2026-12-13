@@ -1,7 +1,13 @@
 {% extends 'portal/base.html' %}
 {% block content %}
 {% if not ex %}
-  <section class="empty">Schedule the offline exam from <a href="/portal/batch.php?id={{ b.id }}">batch management</a> first.</section>
+  <section class="empty">
+    {% if b.id %}
+      Schedule the offline exam from <a href="/portal/batch.php?id={{ b.id }}">batch management</a> first.
+    {% else %}
+      No assigned course batch found yet. Check <a href="/portal/trainer.php">Trainer workspace</a> or <a href="/portal/batches.php">Batches</a>.
+    {% endif %}
+  </section>
 {% else %}
   <section class="panel">
     <h2>{{ ex.title }}</h2>

@@ -51,18 +51,20 @@ def _is_trainer(u):
 
 
 def _trainer_batches(u):
-    if not _is_trainer(u):
+    if not _is_trainer(u) or not u.get('id'):
         return []
+    _ensure_trainer_courses_table()
     return rows(
         """
         SELECT b.*, c.title AS course_title,
                (SELECT COUNT(*) FROM coe_enrollments e WHERE e.batch_id = b.id AND e.status = 'registered') AS enrolled_count
         FROM coe_batches b
         JOIN coe_courses c ON c.id = b.course_id
-        WHERE LOWER(TRIM(b.trainer)) = LOWER(TRIM(%s))
+        INNER JOIN coe_trainer_courses tc ON tc.course_id = b.course_id
+        WHERE tc.trainer_user_id = %s
         ORDER BY b.id DESC
         """,
-        [u.get('name') or ''],
+        [int(u['id'])],
     )
 
 
@@ -596,6 +598,7 @@ def portal_batches(request):
             'courses_list': courses_list,
             'all_batches': all_batches,
             'statuses': ['draft', 'open', 'closed', 'completed'],
+            'is_admin': u.get('role') == 'admin',
         },
     )
 
@@ -808,24 +811,150 @@ def portal_marks(request):
     )
 
 
+
+def _build_xlsx_bytes(headers, rows_data, sheet_name="Fee Collection"):
+    import io
+    import zipfile
+
+    def col_ref(col_idx):
+        letters = ""
+        n = col_idx + 1
+        while n > 0:
+            n, rem = divmod(n - 1, 26)
+            letters = chr(65 + rem) + letters
+        return letters
+
+    def cell_xml(r_idx, c_idx, val):
+        ref = f"{col_ref(c_idx)}{r_idx}"
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return f'<c r="{ref}"><v>{val}</v></c>'
+        s = str(val if val is not None else "")
+        escaped = (
+            s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+        )
+        return f'<c r="{ref}" t="inlineStr"><is><t>{escaped}</t></is></c>'
+
+    all_rows = [headers] + list(rows_data)
+    sheet_rows_xml = []
+    for r_i, r_vals in enumerate(all_rows, start=1):
+        cells_xml = "".join(cell_xml(r_i, c_i, v) for c_i, v in enumerate(r_vals))
+        sheet_rows_xml.append(f'<row r="{r_i}">{cells_xml}</row>')
+
+    safe_sheet = re.sub(r'[\\/*?:\[\]]', "_", (sheet_name or "Sheet1"))[:31] or "Sheet1"
+    worksheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(sheet_rows_xml)}</sheetData>'
+        '</worksheet>'
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        f'<sheets><sheet name="{safe_sheet}" sheetId="1" r:id="rId1"/></sheets>'
+        '</workbook>'
+    )
+    wb_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '</Relationships>'
+    )
+    root_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        '</Relationships>'
+    )
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '</Types>'
+    )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", root_rels_xml)
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", wb_rels_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", worksheet_xml)
+    return buf.getvalue()
+
 def portal_finance(request):
     u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
+    is_trainer_user = (u.get('role') == 'trainer')
     bid = int(request.GET.get('batch', 0) or 0)
     t_batch_ids = None
-    if u.get('role') == 'trainer':
+    if is_trainer_user:
         t_batch_ids = [int(tb['id']) for tb in _trainer_batches(u)]
         if bid and bid not in t_batch_ids:
             return HttpResponseForbidden('Not assigned to this course batch.')
-    where = ' WHERE e.batch_id = %s AND p.voided_at IS NULL' if bid else ' WHERE p.voided_at IS NULL'
-    args = [bid] if bid else []
+        if not t_batch_ids:
+            if request.GET.get('export') == 'xlsx':
+                xlsx_bytes = _build_xlsx_bytes(
+                    ["Student Name", "Course", "Batch Code", "Total Fee (INR)", "Paid Amount (INR)", "Remaining Balance (INR)"],
+                    [],
+                    sheet_name="Course Fee Collection",
+                )
+                resp_xlsx = HttpResponse(
+                    xlsx_bytes,
+                    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+                resp_xlsx["Content-Disposition"] = 'attachment; filename="assigned_course_fee_collection.xlsx"'
+                return resp_xlsx
+            return render(
+                request,
+                'portal/finance.html',
+                {
+                    'page_title': 'Collections & expenditure',
+                    'is_trainer': True,
+                    'bid': 0,
+                    'batch_label': 'No assigned courses',
+                    'col_inr': inr(0),
+                    'outstanding_inr': inr(0),
+                    'exp_inr': inr(0),
+                    'net_inr': inr(0),
+                    'collections': [],
+                    'trainer_student_fees': [],
+                    'expenses_list': [],
+                    'batches_filter': [],
+                    'batches_select': [],
+                },
+            )
+
+    if is_trainer_user:
+        target_bids = [bid] if bid else t_batch_ids
+        ph = ','.join(['%s'] * len(target_bids))
+        where = f' WHERE e.batch_id IN ({ph}) AND p.voided_at IS NULL'
+        args = target_bids
+        fee_where = f" WHERE e.batch_id IN ({ph}) AND e.status = 'registered'"
+        fee_args = target_bids
+        exp_where = f' WHERE batch_id IN ({ph}) AND voided_at IS NULL'
+        exp_args = target_bids
+    else:
+        where = ' WHERE e.batch_id = %s AND p.voided_at IS NULL' if bid else ' WHERE p.voided_at IS NULL'
+        args = [bid] if bid else []
+        fee_where = " WHERE e.status = 'registered'" + (' AND e.batch_id = %s' if bid else '')
+        fee_args = [bid] if bid else []
+        exp_where = ' WHERE voided_at IS NULL' + (' AND batch_id = %s' if bid else '')
+        exp_args = [bid] if bid else []
+
     col = int(value('SELECT COALESCE(SUM(p.amount_paise), 0) FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id' + where, args) or 0)
-    exp = int(value('SELECT COALESCE(SUM(amount_paise), 0) FROM coe_expenses WHERE voided_at IS NULL' + (' AND batch_id = %s' if bid else ''), args) or 0)
-    fees = int(value("SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments WHERE status = 'registered'" + (' AND batch_id = %s' if bid else ''), args) or 0)
+    exp = int(value('SELECT COALESCE(SUM(amount_paise), 0) FROM coe_expenses' + exp_where, exp_args) or 0)
+    fees = int(value("SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments e" + fee_where, fee_args) or 0)
 
     collections = rows(
-        'SELECT p.*, u.name, b.code FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id JOIN coe_users u ON u.id = e.user_id JOIN coe_batches b ON b.id = e.batch_id'
+        'SELECT p.*, u.name, b.code, c.title AS course_title FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id JOIN coe_users u ON u.id = e.user_id JOIN coe_batches b ON b.id = e.batch_id JOIN coe_courses c ON c.id = b.course_id'
         + where
         + ' ORDER BY p.paid_on DESC, p.id DESC',
         args,
@@ -834,47 +963,101 @@ def portal_finance(request):
         p['paid_on_str'] = fmt_date(p['paid_on'])
         p['amount_inr'] = inr(p['amount_paise'])
 
+    trainer_student_fees = []
+    if is_trainer_user:
+        target_bids = [bid] if bid else t_batch_ids
+        ph = ','.join(['%s'] * len(target_bids))
+        trainer_student_fees = rows(
+            f"""
+            SELECT st.name AS student_name,
+                   c.title AS course_title,
+                   b.code AS batch_code,
+                   e.fee_paise,
+                   COALESCE(SUM(CASE WHEN p.voided_at IS NULL THEN p.amount_paise ELSE 0 END), 0) AS paid_paise
+            FROM coe_enrollments e
+            JOIN coe_users st ON st.id = e.user_id
+            JOIN coe_batches b ON b.id = e.batch_id
+            JOIN coe_courses c ON c.id = b.course_id
+            LEFT JOIN coe_payments p ON p.enrollment_id = e.id
+            WHERE e.batch_id IN ({ph}) AND e.status = 'registered'
+            GROUP BY e.id, st.name, c.title, b.code, e.fee_paise
+            ORDER BY c.title ASC, b.code ASC, st.name ASC
+            """,
+            target_bids,
+        )
+        for sf in trainer_student_fees:
+            fp = int(sf['fee_paise'] or 0)
+            pp = int(sf['paid_paise'] or 0)
+            rp = max(0, fp - pp)
+            sf['fee_inr'] = inr(fp)
+            sf['paid_inr'] = inr(pp)
+            sf['remaining_inr'] = inr(rp)
+            sf['fee_rs'] = round(fp / 100.0, 2)
+            sf['paid_rs'] = round(pp / 100.0, 2)
+            sf['remaining_rs'] = round(rp / 100.0, 2)
+
+        if request.GET.get('export') == 'xlsx':
+            xlsx_rows = [
+                [
+                    sf['student_name'],
+                    sf['course_title'],
+                    sf['batch_code'],
+                    sf['fee_rs'],
+                    sf['paid_rs'],
+                    sf['remaining_rs'],
+                ]
+                for sf in trainer_student_fees
+            ]
+            xlsx_bytes = _build_xlsx_bytes(
+                ["Student Name", "Assigned Course", "Batch Code", "Total Fee (INR)", "Paid Amount (INR)", "Remaining Amount (INR)"],
+                xlsx_rows,
+                sheet_name="Course Fee Collection",
+            )
+            fname = f"course_fee_collection_batch_{bid}.xlsx" if bid else "assigned_course_fee_collection.xlsx"
+            resp_xlsx = HttpResponse(
+                xlsx_bytes,
+                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+            resp_xlsx["Content-Disposition"] = f'attachment; filename="{fname}"'
+            return resp_xlsx
+
     expenses_list = rows(
         'SELECT x.*, b.code FROM coe_expenses x JOIN coe_batches b ON b.id = x.batch_id'
-        + (' WHERE batch_id = %s' if bid else '')
+        + (' WHERE x.batch_id = %s' if bid else (f" WHERE x.batch_id IN ({','.join(['%s'] * len(t_batch_ids))})" if is_trainer_user else ''))
         + ' ORDER BY x.spent_on DESC, x.id DESC',
-        args,
+        [bid] if bid else (t_batch_ids if is_trainer_user else []),
     )
     for x in expenses_list:
         x['spent_on_str'] = fmt_date(x['spent_on'])
         x['amount_inr'] = inr(x['amount_paise'])
 
-    if t_batch_ids is not None:
-        if t_batch_ids:
-            t_ph = ','.join(['%s'] * len(t_batch_ids))
-            batches_filter = rows(f'SELECT id, code FROM coe_batches WHERE id IN ({t_ph}) ORDER BY id DESC', t_batch_ids)
-            batches_select = rows(f'SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id WHERE b.id IN ({t_ph}) ORDER BY b.start_date DESC', t_batch_ids)
-        else:
-            batches_filter = []
-            batches_select = []
+    if is_trainer_user:
+        t_ph = ','.join(['%s'] * len(t_batch_ids))
+        batches_filter = rows(f'SELECT id, code FROM coe_batches WHERE id IN ({t_ph}) ORDER BY id DESC', t_batch_ids)
+        batches_select = rows(f'SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id WHERE b.id IN ({t_ph}) ORDER BY b.start_date DESC', t_batch_ids)
     else:
         batches_filter = rows('SELECT id, code FROM coe_batches ORDER BY id DESC')
         batches_select = rows('SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id ORDER BY b.start_date DESC')
-    batch_label = get_batch(bid)['code'] if bid else 'All batches'
-    coord = get_coordinator(bid) if bid else {'name': '', 'designation': 'COE Coordinator'}
+
+    batch_label = get_batch(bid)['code'] if bid else ('Assigned courses' if is_trainer_user else 'All batches')
 
     return render(
         request,
         'portal/finance.html',
         {
             'page_title': 'Collections & expenditure',
+            'is_trainer': is_trainer_user,
             'bid': bid,
             'batch_label': batch_label,
             'col_inr': inr(col),
-            'outstanding_inr': inr(fees - col),
+            'outstanding_inr': inr(max(0, fees - col)),
             'exp_inr': inr(exp),
             'net_inr': inr(col - exp),
             'collections': collections,
+            'trainer_student_fees': trainer_student_fees,
             'expenses_list': expenses_list,
             'batches_filter': batches_filter,
             'batches_select': batches_select,
-            'today_str': datetime.date.today().isoformat(),
-            'coord': coord,
         },
     )
 
@@ -1609,7 +1792,7 @@ def portal_trainer(request):
     if is_adm:
         t_batches = rows(
             """
-            SELECT b.*, c.title AS course_title,
+            SELECT b.*, c.title AS course_title, c.domain AS course_domain,
                    (SELECT COUNT(*) FROM coe_enrollments e WHERE e.batch_id = b.id AND e.status = 'registered') AS enrolled_count
             FROM coe_batches b
             JOIN coe_courses c ON c.id = b.course_id
@@ -1767,6 +1950,53 @@ def portal_trainer(request):
                     messages.success(request, f"Issued certificate {cert_no}.")
             return redirect(f"/portal/trainer.php?batch_id={int(enr['batch_id'])}")
 
+    if is_adm:
+        assigned_courses = rows("SELECT id, title, domain, fee_paise FROM coe_courses ORDER BY title")
+    else:
+        assigned_courses = rows(
+            """
+            SELECT c.id, c.title, c.domain, c.fee_paise
+            FROM coe_trainer_courses tc
+            JOIN coe_courses c ON c.id = tc.course_id
+            WHERE tc.trainer_user_id = %s
+            ORDER BY c.title
+            """,
+            [int(u['id'])],
+        )
+
+    for ac in assigned_courses:
+        cid = int(ac['id'])
+        c_batches = [b for b in t_batches if int(b['course_id']) == cid]
+        c_bids = [int(b['id']) for b in c_batches]
+        ac['batch_count'] = len(c_batches)
+        ac['fee_inr'] = inr(ac['fee_paise'])
+        if c_bids:
+            c_ph = ','.join(['%s'] * len(c_bids))
+            c_students = int(value(
+                f"SELECT COUNT(*) FROM coe_enrollments WHERE batch_id IN ({c_ph}) AND status = 'registered'",
+                c_bids,
+            ) or 0)
+            c_fee_p = int(value(
+                f"SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments WHERE batch_id IN ({c_ph}) AND status = 'registered'",
+                c_bids,
+            ) or 0)
+            c_col_p = int(value(
+                f"""
+                SELECT COALESCE(SUM(p.amount_paise), 0)
+                FROM coe_payments p
+                JOIN coe_enrollments e ON e.id = p.enrollment_id
+                WHERE e.batch_id IN ({c_ph}) AND e.status = 'registered' AND p.voided_at IS NULL
+                """,
+                c_bids,
+            ) or 0)
+        else:
+            c_students = 0
+            c_fee_p = 0
+            c_col_p = 0
+        ac['student_count'] = c_students
+        ac['collected_inr'] = inr(c_col_p)
+        ac['balance_inr'] = inr(max(0, c_fee_p - c_col_p))
+
     req_bid = (request.GET.get('batch_id') or '').strip()
     active_batch = None
     if req_bid.isdigit():
@@ -1799,7 +2029,24 @@ def portal_trainer(request):
         ) or 0)
 
     batch_students = []
+    batch_sessions = []
     if active_batch:
+        batch_sessions = rows(
+            """
+            SELECT s.id, s.topic, s.session_date, s.start_time, s.end_time,
+                   (SELECT COUNT(*) FROM coe_attendance a WHERE a.session_id = s.id AND a.present = 1) AS present_count,
+                   (SELECT COUNT(*) FROM coe_attendance a WHERE a.session_id = s.id) AS marked_count
+            FROM coe_sessions s
+            WHERE s.batch_id = %s
+            ORDER BY s.session_date DESC, s.id DESC
+            """,
+            [int(active_batch['id'])],
+        )
+        for sess in batch_sessions:
+            sess['session_date_str'] = fmt_date(sess['session_date'])
+            sess['start_time_str'] = fmt_time(sess['start_time'])
+            sess['end_time_str'] = fmt_time(sess['end_time'])
+
         batch_students = rows(
             """
             SELECT e.id AS enrollment_id, e.fee_paise, e.status,
@@ -1830,41 +2077,44 @@ def portal_trainer(request):
     all_courses = []
     course_groups = []
     if is_adm:
-        all_courses = rows("SELECT id, title, domain FROM coe_courses WHERE active = 1 ORDER BY domain ASC, id ASC")
-        grouped_map = {}
-        for c_row in all_courses:
-            dom = c_row.get('domain') or 'General'
-            grouped_map.setdefault(dom, []).append(c_row)
-        course_groups = [{'domain': dom, 'courses': cs} for dom, cs in grouped_map.items()]
+        all_courses = rows("SELECT id, title, domain FROM coe_courses ORDER BY domain, title")
+        grp_map = {}
+        for c in all_courses:
+            dom = (c.get('domain') or 'General').strip() or 'General'
+            grp_map.setdefault(dom, []).append(c)
+        course_groups = [{'domain': k, 'courses': v} for k, v in grp_map.items()]
+        batch_trainer_names = [
+            r['trainer']
+            for r in rows("SELECT DISTINCT TRIM(trainer) AS trainer FROM coe_batches WHERE trainer IS NOT NULL AND TRIM(trainer) <> '' ORDER BY trainer")
+            if r.get('trainer')
+        ]
         trainer_accounts = rows(
             """
             SELECT u.id, u.name, u.email, u.phone,
-                   GROUP_CONCAT(DISTINCT tc.course_id ORDER BY tc.course_id SEPARATOR ',') AS assigned_course_ids,
+                   GROUP_CONCAT(DISTINCT c.id ORDER BY c.title SEPARATOR ',') AS assigned_course_ids,
                    GROUP_CONCAT(DISTINCT c.title ORDER BY c.title SEPARATOR ', ') AS assigned_courses,
-                   GROUP_CONCAT(DISTINCT b.code ORDER BY b.code SEPARATOR ', ') AS batch_codes
+                   GROUP_CONCAT(DISTINCT b.code ORDER BY b.id DESC SEPARATOR ', ') AS batch_codes
             FROM coe_users u
             LEFT JOIN coe_trainer_courses tc ON tc.trainer_user_id = u.id
             LEFT JOIN coe_courses c ON c.id = tc.course_id
-            LEFT JOIN coe_batches b ON b.course_id = tc.course_id
+            LEFT JOIN coe_batches b ON b.course_id = c.id
             WHERE u.role = 'trainer'
             GROUP BY u.id, u.name, u.email, u.phone
-            ORDER BY u.name ASC
+            ORDER BY u.name ASC, u.id DESC
             """
         )
-        batch_trainer_names = [
-            r['trainer'] for r in rows(
-                "SELECT DISTINCT TRIM(trainer) AS trainer FROM coe_batches WHERE trainer IS NOT NULL AND TRIM(trainer) != '' ORDER BY trainer ASC"
-            )
-        ]
 
     return render(
         request,
         'portal/trainer.html',
         {
             'page_title': 'Trainer Workspace',
-            'trainer_name': u['name'],
+            'is_admin': is_adm,
+            'trainer_name': u.get('name') or 'Trainer',
+            'assigned_courses': assigned_courses,
             'trainer_batches': t_batches,
             'active_batch': active_batch,
+            'batch_sessions': batch_sessions,
             'batch_students': batch_students,
             'total_students': total_students,
             'total_collected_inr': inr(total_collected_paise),
