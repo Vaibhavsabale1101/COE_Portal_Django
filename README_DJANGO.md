@@ -13,7 +13,7 @@ Converted 1:1 from `COE_Portal_1.zip` (PHP + MySQL) into **Python Django**, pres
    ```
 
 2. **Database Connection (`coe_config/settings.py`):**
-   - Configured by default to connect to your existing `coe_portal` MySQL database (`127.0.0.1:3306`, user `root`, password `#vaibhav1101`) with `managed = False` so all existing courses, batches, users, payments, marks, and certificates work immediately without re-importing.
+   - Configured by default to connect to your existing `coe_portal` MySQL database (`127.0.0.1:3306`, user `root`, password `your_mysql_root_password`) with `managed = False` so all existing courses, batches, users, payments, marks, and certificates work immediately without re-importing.
    - If setting up on a fresh machine, create the `coe_portal` database and import `install.sql` first.
 
 3. **Run the Django Server:**
