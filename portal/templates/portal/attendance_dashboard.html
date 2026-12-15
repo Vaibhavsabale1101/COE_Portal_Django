@@ -1,0 +1,54 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel">
+  <h2>Attendance filters</h2>
+  <form method="get" action="/portal/attendance-dashboard.php">
+    <div class="form-grid">
+      <label>Batch
+        <select name="batch">
+          <option value="">All assigned batches</option>
+          {% for b in batch_options %}
+          <option value="{{ b.id }}" {% if selected_batch == b.id|stringformat:"s" %}selected{% endif %}>{{ b.code }} · {{ b.course_title }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>From date <input type="date" name="from" value="{{ from_date }}"></label>
+      <label>To date <input type="date" name="to" value="{{ to_date }}"></label>
+    </div>
+    <button class="primary" type="submit">Apply filters</button>
+    <a href="/portal/attendance-dashboard.php">Clear</a>
+    <a href="?{% if selected_batch %}batch={{ selected_batch }}&{% endif %}{% if from_date %}from={{ from_date }}&{% endif %}{% if to_date %}to={{ to_date }}&{% endif %}export=csv">Download CSV</a>
+  </form>
+</section>
+<div class="metrics">
+  <div class="panel"><small>Sessions in range</small><h2>{{ summary.sessions }}</h2></div>
+  <div class="panel"><small>Sessions held</small><h2>{{ summary.held }}</h2></div>
+  <div class="panel"><small>Present marks</small><h2>{{ summary.present }}</h2></div>
+  <div class="panel"><small>Absent marks</small><h2>{{ summary.absent }}</h2></div>
+  <div class="panel"><small>Overall attendance</small><h2>{{ summary.rate }}%</h2></div>
+</div>
+<section class="panel">
+  <h2>Attendance history & analytics</h2>
+  <p class="muted">Attendance percentage is calculated from recorded present and absent marks only. Unmarked sessions are not included.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Date / session</th><th>Course / batch</th><th>Topic</th><th>Enrolled</th><th>Present</th><th>Absent</th><th>Rate</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+      {% for r in history_rows %}
+        <tr>
+          <td>{{ r.session_date_str }}<small>#{{ r.session_id }} · {{ r.start_time_str }}–{{ r.end_time_str }}</small></td>
+          <td>{{ r.course_title }}<small>{{ r.code }}</small></td>
+          <td>{{ r.topic }}</td>
+          <td>{{ r.enrolled_count }}</td><td>{{ r.present_count }}</td><td>{{ r.absent_count }}</td>
+          <td>{{ r.rate }}%</td>
+          <td>{% if r.held %}Held{% else %}Not marked{% endif %}</td>
+          <td><a href="/portal/attendance.php?session={{ r.session_id }}">Open</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="9">No attendance sessions match these filters.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

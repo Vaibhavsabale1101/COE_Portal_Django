@@ -1,0 +1,4 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel"><h2>{{ exam.title }}</h2><p>{{ exam.course_title }} · 30 questions · 30 marks</p><p>This is an administrative preview. The student-facing examination is delivered online after publication.</p>{% for item in exam_sets %}<div class="panel"><h3>{{ item.set_label }}</h3>{% for q in item.questions %}<p><strong>Q{{ q.question_order }}. {{ q.question_text }}</strong></p>{% for option in q.options %}<p>{{ option.key }}. {{ option.text }}</p>{% endfor %}<p class="muted">Correct answer: {{ q.correct_option }}</p>{% endfor %}</div>{% endfor %}<a href="/portal/exam-generator.php">Back to Online Exam Generator</a></section>
+{% endblock %}

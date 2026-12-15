@@ -51,7 +51,7 @@ def _is_trainer(u):
 
 
 def _trainer_batches(u):
-    if not _is_trainer(u) or not u.get('id'):
+    if not _is_trainer(u):
         return []
 
     _ensure_trainer_courses_table()
@@ -605,7 +605,6 @@ def portal_batches(request):
             'courses_list': courses_list,
             'all_batches': all_batches,
             'statuses': ['draft', 'open', 'closed', 'completed'],
-            'is_admin': u.get('role') == 'admin',
         },
     )
 
@@ -622,6 +621,12 @@ def portal_batch(request):
         allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
         if int(b['id']) not in allowed_ids:
             return HttpResponseForbidden('Not assigned to this course batch.')
+
+    sessions = rows(
+        'SELECT * FROM coe_sessions WHERE batch_id = %s ORDER BY session_date, start_time',
+        [b['id']]
+    )
+
     for s in sessions:
         s['session_date_str'] = fmt_date(s['session_date'])
         s['start_time_str'] = fmt_time(s['start_time'])
@@ -993,198 +998,94 @@ def portal_attendance(request):
     )
 
 
+
+
 def portal_marks(request):
     u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
-    raw_batch = (request.GET.get('batch') or '').strip()
-    try:
-        bid = int(raw_batch) if raw_batch else 0
-        if not bid and u.get('role') == 'trainer':
-            t_batches = _trainer_batches(u)
-            if not t_batches:
-                return render(
-                    request,
-                    'portal/marks.html',
-                    {
-                        'page_title': 'Exam marks',
-                        'b': {'id': 0, 'code': '-', 'pass_min': 0},
-                        'ex': None,
-                        'students_list': [],
-                    },
-                )
-            bid = int(t_batches[0]['id'])
-        b = get_batch(bid)
-    except ValueError:
-        return HttpResponseNotFound('Batch not found.')
+
+    _ensure_online_exam_tables()
+    _ensure_trainer_courses_table()
+
+    online_sql = """
+        SELECT
+            a.id AS attempt_id,
+            a.status AS attempt_status,
+            a.score,
+            a.submitted_at,
+            e.title AS exam_title,
+            e.total_marks,
+            c.title AS course_title,
+            st.name AS student_name,
+            st.email AS student_email
+        FROM coe_exam_attempts a
+        JOIN coe_examinations e
+            ON e.id = a.examination_id
+        JOIN coe_courses c
+            ON c.id = e.course_id
+        JOIN coe_users st
+            ON st.id = a.student_user_id
+    """
+
     if u.get('role') == 'trainer':
-        allowed_ids = {int(tb['id']) for tb in _trainer_batches(u)}
-        if int(b['id']) not in allowed_ids:
-            return HttpResponseForbidden('Not assigned to this course batch.')
-    ex = one('SELECT * FROM coe_exams WHERE batch_id = %s', [b['id']])
-    students_list = []
-    if ex:
-        ex['exam_date_str'] = fmt_date(ex['exam_date'])
-        students_list = rows(
-            "SELECT e.id, u.name, m.marks FROM coe_enrollments e JOIN coe_users u ON u.id = e.user_id LEFT JOIN coe_marks m ON m.enrollment_id = e.id AND m.exam_id = %s WHERE e.batch_id = %s AND e.status = 'registered' ORDER BY u.name",
-            [ex['id'], b['id']],
-        )
+        assigned_ids = _assigned_course_ids(int(u['id']))
+
+        if assigned_ids:
+            placeholders = ','.join(['%s'] * len(assigned_ids))
+            online_sql += f" WHERE e.course_id IN ({placeholders})"
+            online_sql += " ORDER BY a.id DESC"
+            online_results = rows(online_sql, assigned_ids)
+        else:
+            online_results = []
+    else:
+        online_sql += " ORDER BY a.id DESC"
+        online_results = rows(online_sql)
+
+    for r in online_results:
+        r['percentage'] = None
+        r['result_label'] = 'Pending'
+
+        if r['attempt_status'] == 'submitted':
+            total = float(r['total_marks'] or 0)
+            score = float(r['score'] or 0)
+
+            if total > 0:
+                r['percentage'] = round((score / total) * 100, 2)
+                r['result_label'] = (
+                    'Pass' if r['percentage'] >= 40 else 'Fail'
+                )
+            else:
+                r['result_label'] = 'Submitted'
+
     return render(
         request,
         'portal/marks.html',
         {
-            'page_title': f"Exam marks · {b['code']}",
-            'b': b,
-            'ex': ex,
-            'students_list': students_list,
+            'page_title': 'Marks & results',
+            'online_results': online_results,
         },
     )
 
-
-
-def _build_xlsx_bytes(headers, rows_data, sheet_name="Fee Collection"):
-    import io
-    import zipfile
-
-    def col_ref(col_idx):
-        letters = ""
-        n = col_idx + 1
-        while n > 0:
-            n, rem = divmod(n - 1, 26)
-            letters = chr(65 + rem) + letters
-        return letters
-
-    def cell_xml(r_idx, c_idx, val):
-        ref = f"{col_ref(c_idx)}{r_idx}"
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return f'<c r="{ref}"><v>{val}</v></c>'
-        s = str(val if val is not None else "")
-        escaped = (
-            s.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace('"', "&quot;")
-        )
-        return f'<c r="{ref}" t="inlineStr"><is><t>{escaped}</t></is></c>'
-
-    all_rows = [headers] + list(rows_data)
-    sheet_rows_xml = []
-    for r_i, r_vals in enumerate(all_rows, start=1):
-        cells_xml = "".join(cell_xml(r_i, c_i, v) for c_i, v in enumerate(r_vals))
-        sheet_rows_xml.append(f'<row r="{r_i}">{cells_xml}</row>')
-
-    safe_sheet = re.sub(r'[\\/*?:\[\]]', "_", (sheet_name or "Sheet1"))[:31] or "Sheet1"
-    worksheet_xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-        f'<sheetData>{"".join(sheet_rows_xml)}</sheetData>'
-        '</worksheet>'
-    )
-    workbook_xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        f'<sheets><sheet name="{safe_sheet}" sheetId="1" r:id="rId1"/></sheets>'
-        '</workbook>'
-    )
-    wb_rels_xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-        '</Relationships>'
-    )
-    root_rels_xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-        '</Relationships>'
-    )
-    content_types_xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        '<Default Extension="xml" ContentType="application/xml"/>'
-        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-        '</Types>'
-    )
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", content_types_xml)
-        zf.writestr("_rels/.rels", root_rels_xml)
-        zf.writestr("xl/workbook.xml", workbook_xml)
-        zf.writestr("xl/_rels/workbook.xml.rels", wb_rels_xml)
-        zf.writestr("xl/worksheets/sheet1.xml", worksheet_xml)
-    return buf.getvalue()
 
 def portal_finance(request):
     u, resp = _require_staff_or_trainer(request)
     if resp:
         return resp
-    is_trainer_user = (u.get('role') == 'trainer')
     bid = int(request.GET.get('batch', 0) or 0)
     t_batch_ids = None
-    if is_trainer_user:
+    if u.get('role') == 'trainer':
         t_batch_ids = [int(tb['id']) for tb in _trainer_batches(u)]
         if bid and bid not in t_batch_ids:
             return HttpResponseForbidden('Not assigned to this course batch.')
-        if not t_batch_ids:
-            if request.GET.get('export') == 'xlsx':
-                xlsx_bytes = _build_xlsx_bytes(
-                    ["Student Name", "Course", "Batch Code", "Total Fee (INR)", "Paid Amount (INR)", "Remaining Balance (INR)"],
-                    [],
-                    sheet_name="Course Fee Collection",
-                )
-                resp_xlsx = HttpResponse(
-                    xlsx_bytes,
-                    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
-                resp_xlsx["Content-Disposition"] = 'attachment; filename="assigned_course_fee_collection.xlsx"'
-                return resp_xlsx
-            return render(
-                request,
-                'portal/finance.html',
-                {
-                    'page_title': 'Collections & expenditure',
-                    'is_trainer': True,
-                    'bid': 0,
-                    'batch_label': 'No assigned courses',
-                    'col_inr': inr(0),
-                    'outstanding_inr': inr(0),
-                    'exp_inr': inr(0),
-                    'net_inr': inr(0),
-                    'collections': [],
-                    'trainer_student_fees': [],
-                    'expenses_list': [],
-                    'batches_filter': [],
-                    'batches_select': [],
-                },
-            )
-
-    if is_trainer_user:
-        target_bids = [bid] if bid else t_batch_ids
-        ph = ','.join(['%s'] * len(target_bids))
-        where = f' WHERE e.batch_id IN ({ph}) AND p.voided_at IS NULL'
-        args = target_bids
-        fee_where = f" WHERE e.batch_id IN ({ph}) AND e.status = 'registered'"
-        fee_args = target_bids
-        exp_where = f' WHERE batch_id IN ({ph}) AND voided_at IS NULL'
-        exp_args = target_bids
-    else:
-        where = ' WHERE e.batch_id = %s AND p.voided_at IS NULL' if bid else ' WHERE p.voided_at IS NULL'
-        args = [bid] if bid else []
-        fee_where = " WHERE e.status = 'registered'" + (' AND e.batch_id = %s' if bid else '')
-        fee_args = [bid] if bid else []
-        exp_where = ' WHERE voided_at IS NULL' + (' AND batch_id = %s' if bid else '')
-        exp_args = [bid] if bid else []
-
+    where = ' WHERE e.batch_id = %s AND p.voided_at IS NULL' if bid else ' WHERE p.voided_at IS NULL'
+    args = [bid] if bid else []
     col = int(value('SELECT COALESCE(SUM(p.amount_paise), 0) FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id' + where, args) or 0)
-    exp = int(value('SELECT COALESCE(SUM(amount_paise), 0) FROM coe_expenses' + exp_where, exp_args) or 0)
-    fees = int(value("SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments e" + fee_where, fee_args) or 0)
+    exp = int(value('SELECT COALESCE(SUM(amount_paise), 0) FROM coe_expenses WHERE voided_at IS NULL' + (' AND batch_id = %s' if bid else ''), args) or 0)
+    fees = int(value("SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments WHERE status = 'registered'" + (' AND batch_id = %s' if bid else ''), args) or 0)
 
     collections = rows(
-        'SELECT p.*, u.name, b.code, c.title AS course_title FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id JOIN coe_users u ON u.id = e.user_id JOIN coe_batches b ON b.id = e.batch_id JOIN coe_courses c ON c.id = b.course_id'
+        'SELECT p.*, u.name, b.code FROM coe_payments p JOIN coe_enrollments e ON e.id = p.enrollment_id JOIN coe_users u ON u.id = e.user_id JOIN coe_batches b ON b.id = e.batch_id'
         + where
         + ' ORDER BY p.paid_on DESC, p.id DESC',
         args,
@@ -1193,101 +1094,47 @@ def portal_finance(request):
         p['paid_on_str'] = fmt_date(p['paid_on'])
         p['amount_inr'] = inr(p['amount_paise'])
 
-    trainer_student_fees = []
-    if is_trainer_user:
-        target_bids = [bid] if bid else t_batch_ids
-        ph = ','.join(['%s'] * len(target_bids))
-        trainer_student_fees = rows(
-            f"""
-            SELECT st.name AS student_name,
-                   c.title AS course_title,
-                   b.code AS batch_code,
-                   e.fee_paise,
-                   COALESCE(SUM(CASE WHEN p.voided_at IS NULL THEN p.amount_paise ELSE 0 END), 0) AS paid_paise
-            FROM coe_enrollments e
-            JOIN coe_users st ON st.id = e.user_id
-            JOIN coe_batches b ON b.id = e.batch_id
-            JOIN coe_courses c ON c.id = b.course_id
-            LEFT JOIN coe_payments p ON p.enrollment_id = e.id
-            WHERE e.batch_id IN ({ph}) AND e.status = 'registered'
-            GROUP BY e.id, st.name, c.title, b.code, e.fee_paise
-            ORDER BY c.title ASC, b.code ASC, st.name ASC
-            """,
-            target_bids,
-        )
-        for sf in trainer_student_fees:
-            fp = int(sf['fee_paise'] or 0)
-            pp = int(sf['paid_paise'] or 0)
-            rp = max(0, fp - pp)
-            sf['fee_inr'] = inr(fp)
-            sf['paid_inr'] = inr(pp)
-            sf['remaining_inr'] = inr(rp)
-            sf['fee_rs'] = round(fp / 100.0, 2)
-            sf['paid_rs'] = round(pp / 100.0, 2)
-            sf['remaining_rs'] = round(rp / 100.0, 2)
-
-        if request.GET.get('export') == 'xlsx':
-            xlsx_rows = [
-                [
-                    sf['student_name'],
-                    sf['course_title'],
-                    sf['batch_code'],
-                    sf['fee_rs'],
-                    sf['paid_rs'],
-                    sf['remaining_rs'],
-                ]
-                for sf in trainer_student_fees
-            ]
-            xlsx_bytes = _build_xlsx_bytes(
-                ["Student Name", "Assigned Course", "Batch Code", "Total Fee (INR)", "Paid Amount (INR)", "Remaining Amount (INR)"],
-                xlsx_rows,
-                sheet_name="Course Fee Collection",
-            )
-            fname = f"course_fee_collection_batch_{bid}.xlsx" if bid else "assigned_course_fee_collection.xlsx"
-            resp_xlsx = HttpResponse(
-                xlsx_bytes,
-                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
-            resp_xlsx["Content-Disposition"] = f'attachment; filename="{fname}"'
-            return resp_xlsx
-
     expenses_list = rows(
         'SELECT x.*, b.code FROM coe_expenses x JOIN coe_batches b ON b.id = x.batch_id'
-        + (' WHERE x.batch_id = %s' if bid else (f" WHERE x.batch_id IN ({','.join(['%s'] * len(t_batch_ids))})" if is_trainer_user else ''))
+        + (' WHERE batch_id = %s' if bid else '')
         + ' ORDER BY x.spent_on DESC, x.id DESC',
-        [bid] if bid else (t_batch_ids if is_trainer_user else []),
+        args,
     )
     for x in expenses_list:
         x['spent_on_str'] = fmt_date(x['spent_on'])
         x['amount_inr'] = inr(x['amount_paise'])
 
-    if is_trainer_user:
-        t_ph = ','.join(['%s'] * len(t_batch_ids))
-        batches_filter = rows(f'SELECT id, code FROM coe_batches WHERE id IN ({t_ph}) ORDER BY id DESC', t_batch_ids)
-        batches_select = rows(f'SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id WHERE b.id IN ({t_ph}) ORDER BY b.start_date DESC', t_batch_ids)
+    if t_batch_ids is not None:
+        if t_batch_ids:
+            t_ph = ','.join(['%s'] * len(t_batch_ids))
+            batches_filter = rows(f'SELECT id, code FROM coe_batches WHERE id IN ({t_ph}) ORDER BY id DESC', t_batch_ids)
+            batches_select = rows(f'SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id WHERE b.id IN ({t_ph}) ORDER BY b.start_date DESC', t_batch_ids)
+        else:
+            batches_filter = []
+            batches_select = []
     else:
         batches_filter = rows('SELECT id, code FROM coe_batches ORDER BY id DESC')
         batches_select = rows('SELECT b.id, b.code, c.title FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id ORDER BY b.start_date DESC')
-
-    batch_label = get_batch(bid)['code'] if bid else ('Assigned courses' if is_trainer_user else 'All batches')
+    batch_label = get_batch(bid)['code'] if bid else 'All batches'
+    coord = get_coordinator(bid) if bid else {'name': '', 'designation': 'COE Coordinator'}
 
     return render(
         request,
         'portal/finance.html',
         {
             'page_title': 'Collections & expenditure',
-            'is_trainer': is_trainer_user,
             'bid': bid,
             'batch_label': batch_label,
             'col_inr': inr(col),
-            'outstanding_inr': inr(max(0, fees - col)),
+            'outstanding_inr': inr(fees - col),
             'exp_inr': inr(exp),
             'net_inr': inr(col - exp),
             'collections': collections,
-            'trainer_student_fees': trainer_student_fees,
             'expenses_list': expenses_list,
             'batches_filter': batches_filter,
             'batches_select': batches_select,
+            'today_str': datetime.date.today().isoformat(),
+            'coord': coord,
         },
     )
 
@@ -1671,7 +1518,11 @@ def portal_action(request):
             )
             return redirect('/portal/')
 
-        if u['role'] != 'admin':
+        # Trainers may submit attendance only. Every other management action
+        # remains restricted to administrators.
+        if u['role'] != 'admin' and not (
+            u['role'] == 'trainer' and action == 'attendance'
+        ):
             return HttpResponseForbidden('Staff access required.')
 
         with transaction.atomic():
@@ -1792,6 +1643,18 @@ def portal_action(request):
                 if not s:
                     raise ValueError('Session not found.')
                 bid = int(s['batch_id'])
+
+                # Enforce trainer authorization on the server. Never trust
+                # the session_id or batch selected by the browser.
+                if u['role'] == 'trainer':
+                    allowed_batch_ids = {
+                        int(tb['id']) for tb in _trainer_batches(u)
+                    }
+                    if bid not in allowed_batch_ids:
+                        return HttpResponseForbidden(
+                            'You are not assigned to this batch.'
+                        )
+
                 back = f'/portal/attendance.php?session={sid}'
                 b = get_batch(bid, lock=True)
                 lock_academic(bid)
@@ -2139,7 +2002,7 @@ def portal_trainer(request):
     if is_adm:
         t_batches = rows(
             """
-            SELECT b.*, c.title AS course_title, c.domain AS course_domain,
+            SELECT b.*, c.title AS course_title,
                    (SELECT COUNT(*) FROM coe_enrollments e WHERE e.batch_id = b.id AND e.status = 'registered') AS enrolled_count
             FROM coe_batches b
             JOIN coe_courses c ON c.id = b.course_id
@@ -2156,14 +2019,10 @@ def portal_trainer(request):
             if not is_adm:
                 messages.error(request, 'Only an administrator can create or update trainer accounts.')
                 return redirect('/portal/trainer.php')
-            try:
-                t_name = inp(request.POST, 'trainer_name', 120)
-                t_email = inp(request.POST, 'trainer_email', 190).lower()
-                t_pw = str(request.POST.get('trainer_password') or '').strip()
-                t_phone = inp(request.POST, 'trainer_phone', 25)
-            except ValueError as exc:
-                messages.error(request, str(exc))
-                return redirect('/portal/trainer.php')
+            t_name = inp(request.POST, 'trainer_name', 120)
+            t_email = inp(request.POST, 'trainer_email', 190).lower()
+            t_pw = str(request.POST.get('trainer_password') or '').strip()
+            t_phone = inp(request.POST, 'trainer_phone', 25)
             raw_cids = request.POST.getlist('course_ids')
             selected_cids = sorted({int(cid) for cid in raw_cids if str(cid).isdigit()})
 
@@ -2317,53 +2176,6 @@ def portal_trainer(request):
                     messages.success(request, f"Issued certificate {cert_no}.")
             return redirect(f"/portal/trainer.php?batch_id={int(enr['batch_id'])}")
 
-    if is_adm:
-        assigned_courses = rows("SELECT id, title, domain, fee_paise FROM coe_courses ORDER BY title")
-    else:
-        assigned_courses = rows(
-            """
-            SELECT c.id, c.title, c.domain, c.fee_paise
-            FROM coe_trainer_courses tc
-            JOIN coe_courses c ON c.id = tc.course_id
-            WHERE tc.trainer_user_id = %s
-            ORDER BY c.title
-            """,
-            [int(u['id'])],
-        )
-
-    for ac in assigned_courses:
-        cid = int(ac['id'])
-        c_batches = [b for b in t_batches if int(b['course_id']) == cid]
-        c_bids = [int(b['id']) for b in c_batches]
-        ac['batch_count'] = len(c_batches)
-        ac['fee_inr'] = inr(ac['fee_paise'])
-        if c_bids:
-            c_ph = ','.join(['%s'] * len(c_bids))
-            c_students = int(value(
-                f"SELECT COUNT(*) FROM coe_enrollments WHERE batch_id IN ({c_ph}) AND status = 'registered'",
-                c_bids,
-            ) or 0)
-            c_fee_p = int(value(
-                f"SELECT COALESCE(SUM(fee_paise), 0) FROM coe_enrollments WHERE batch_id IN ({c_ph}) AND status = 'registered'",
-                c_bids,
-            ) or 0)
-            c_col_p = int(value(
-                f"""
-                SELECT COALESCE(SUM(p.amount_paise), 0)
-                FROM coe_payments p
-                JOIN coe_enrollments e ON e.id = p.enrollment_id
-                WHERE e.batch_id IN ({c_ph}) AND e.status = 'registered' AND p.voided_at IS NULL
-                """,
-                c_bids,
-            ) or 0)
-        else:
-            c_students = 0
-            c_fee_p = 0
-            c_col_p = 0
-        ac['student_count'] = c_students
-        ac['collected_inr'] = inr(c_col_p)
-        ac['balance_inr'] = inr(max(0, c_fee_p - c_col_p))
-
     req_bid = (request.GET.get('batch_id') or '').strip()
     active_batch = None
     if req_bid.isdigit():
@@ -2396,24 +2208,7 @@ def portal_trainer(request):
         ) or 0)
 
     batch_students = []
-    batch_sessions = []
     if active_batch:
-        batch_sessions = rows(
-            """
-            SELECT s.id, s.topic, s.session_date, s.start_time, s.end_time,
-                   (SELECT COUNT(*) FROM coe_attendance a WHERE a.session_id = s.id AND a.present = 1) AS present_count,
-                   (SELECT COUNT(*) FROM coe_attendance a WHERE a.session_id = s.id) AS marked_count
-            FROM coe_sessions s
-            WHERE s.batch_id = %s
-            ORDER BY s.session_date DESC, s.id DESC
-            """,
-            [int(active_batch['id'])],
-        )
-        for sess in batch_sessions:
-            sess['session_date_str'] = fmt_date(sess['session_date'])
-            sess['start_time_str'] = fmt_time(sess['start_time'])
-            sess['end_time_str'] = fmt_time(sess['end_time'])
-
         batch_students = rows(
             """
             SELECT e.id AS enrollment_id, e.fee_paise, e.status,
@@ -2444,44 +2239,51 @@ def portal_trainer(request):
     all_courses = []
     course_groups = []
     if is_adm:
-        all_courses = rows("SELECT id, title, domain FROM coe_courses ORDER BY domain, title")
-        grp_map = {}
-        for c in all_courses:
-            dom = (c.get('domain') or 'General').strip() or 'General'
-            grp_map.setdefault(dom, []).append(c)
-        course_groups = [{'domain': k, 'courses': v} for k, v in grp_map.items()]
-        batch_trainer_names = [
-            r['trainer']
-            for r in rows("SELECT DISTINCT TRIM(trainer) AS trainer FROM coe_batches WHERE trainer IS NOT NULL AND TRIM(trainer) <> '' ORDER BY trainer")
-            if r.get('trainer')
-        ]
+        all_courses = rows("SELECT id, title, domain FROM coe_courses WHERE active = 1 ORDER BY domain ASC, id ASC")
+        grouped_map = {}
+        for c_row in all_courses:
+            dom = c_row.get('domain') or 'General'
+            grouped_map.setdefault(dom, []).append(c_row)
+        course_groups = [{'domain': dom, 'courses': cs} for dom, cs in grouped_map.items()]
         trainer_accounts = rows(
             """
             SELECT u.id, u.name, u.email, u.phone,
-                   GROUP_CONCAT(DISTINCT c.id ORDER BY c.title SEPARATOR ',') AS assigned_course_ids,
+                   GROUP_CONCAT(DISTINCT tc.course_id ORDER BY tc.course_id SEPARATOR ',') AS assigned_course_ids,
                    GROUP_CONCAT(DISTINCT c.title ORDER BY c.title SEPARATOR ', ') AS assigned_courses,
-                   GROUP_CONCAT(DISTINCT b.code ORDER BY b.id DESC SEPARATOR ', ') AS batch_codes
+                   GROUP_CONCAT(DISTINCT b.code ORDER BY b.code SEPARATOR ', ') AS batch_codes
             FROM coe_users u
             LEFT JOIN coe_trainer_courses tc ON tc.trainer_user_id = u.id
             LEFT JOIN coe_courses c ON c.id = tc.course_id
-            LEFT JOIN coe_batches b ON b.course_id = c.id
+            LEFT JOIN coe_batches b ON b.course_id = tc.course_id
             WHERE u.role = 'trainer'
             GROUP BY u.id, u.name, u.email, u.phone
-            ORDER BY u.name ASC, u.id DESC
+            ORDER BY u.name ASC
             """
         )
+        batch_trainer_names = [
+            r['trainer'] for r in rows(
+                "SELECT DISTINCT TRIM(trainer) AS trainer FROM coe_batches WHERE trainer IS NOT NULL AND TRIM(trainer) != '' ORDER BY trainer ASC"
+            )
+        ]
+
+    if is_adm:
+        assigned_courses = rows("SELECT id,title,domain FROM coe_courses WHERE active=1 ORDER BY domain,title")
+    else:
+        assigned_ids = _assigned_course_ids(int(u['id']))
+        assigned_courses = []
+        if assigned_ids:
+            marks = ','.join(['%s'] * len(assigned_ids))
+            assigned_courses = rows(f"SELECT id,title,domain FROM coe_courses WHERE id IN ({marks}) ORDER BY domain,title", assigned_ids)
 
     return render(
         request,
         'portal/trainer.html',
         {
             'page_title': 'Trainer Workspace',
-            'is_admin': is_adm,
-            'trainer_name': u.get('name') or 'Trainer',
             'assigned_courses': assigned_courses,
+            'trainer_name': u['name'],
             'trainer_batches': t_batches,
             'active_batch': active_batch,
-            'batch_sessions': batch_sessions,
             'batch_students': batch_students,
             'total_students': total_students,
             'total_collected_inr': inr(total_collected_paise),
@@ -2541,3 +2343,725 @@ def portal_visitors(request):
             'q': q,
         },
     )
+
+# ---------------------------------------------------------------------------
+# Question bank and examination paper management
+# Uses the portal's existing coe_users / coe_courses / coe_trainer_courses
+# tables and raw-SQL service layer to preserve the current project architecture.
+# ---------------------------------------------------------------------------
+
+def _ensure_question_bank_tables():
+    execute("""
+        CREATE TABLE IF NOT EXISTS coe_question_banks (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            course_id INT UNSIGNED NOT NULL,
+            trainer_user_id INT UNSIGNED NOT NULL,
+            title VARCHAR(180) NOT NULL,
+            subject VARCHAR(150) NOT NULL DEFAULT '',
+            description TEXT NULL,
+            status ENUM('draft','submitted','approved','rejected','revision_required') NOT NULL DEFAULT 'draft',
+            admin_comment VARCHAR(1000) NOT NULL DEFAULT '',
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            KEY idx_qb_course_status (course_id, status),
+            KEY idx_qb_trainer (trainer_user_id),
+            CONSTRAINT fk_qb_course FOREIGN KEY (course_id) REFERENCES coe_courses(id),
+            CONSTRAINT fk_qb_trainer FOREIGN KEY (trainer_user_id) REFERENCES coe_users(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS coe_questions (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            bank_id INT UNSIGNED NOT NULL,
+            question_text TEXT NOT NULL,
+            option_a TEXT NOT NULL,
+            option_b TEXT NOT NULL,
+            option_c TEXT NOT NULL,
+            option_d TEXT NOT NULL,
+            correct_option CHAR(1) NOT NULL,
+            unit_name VARCHAR(120) NOT NULL DEFAULT '',
+            difficulty ENUM('easy','medium','hard') NOT NULL DEFAULT 'medium',
+            marks TINYINT UNSIGNED NOT NULL DEFAULT 1,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY idx_question_bank (bank_id),
+            CONSTRAINT fk_question_bank FOREIGN KEY (bank_id) REFERENCES coe_question_banks(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS coe_examinations (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            course_id INT UNSIGNED NOT NULL,
+            title VARCHAR(180) NOT NULL,
+            subject VARCHAR(150) NOT NULL DEFAULT '',
+            created_by INT UNSIGNED NOT NULL,
+            question_count TINYINT UNSIGNED NOT NULL DEFAULT 30,
+            total_marks TINYINT UNSIGNED NOT NULL DEFAULT 30,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT fk_exam_course FOREIGN KEY (course_id) REFERENCES coe_courses(id),
+            CONSTRAINT fk_exam_creator FOREIGN KEY (created_by) REFERENCES coe_users(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS coe_exam_sets (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            examination_id INT UNSIGNED NOT NULL,
+            set_label VARCHAR(20) NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_exam_set (examination_id, set_label),
+            CONSTRAINT fk_set_exam FOREIGN KEY (examination_id) REFERENCES coe_examinations(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """)
+    execute("""
+        CREATE TABLE IF NOT EXISTS coe_exam_questions (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            set_id INT UNSIGNED NOT NULL,
+            question_id INT UNSIGNED NOT NULL,
+            question_order TINYINT UNSIGNED NOT NULL,
+            options_json JSON NOT NULL,
+            correct_option CHAR(1) NOT NULL,
+            UNIQUE KEY uq_set_question (set_id, question_id),
+            UNIQUE KEY uq_set_order (set_id, question_order),
+            CONSTRAINT fk_exam_question_set FOREIGN KEY (set_id) REFERENCES coe_exam_sets(id) ON DELETE CASCADE,
+            CONSTRAINT fk_exam_question_question FOREIGN KEY (question_id) REFERENCES coe_questions(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """)
+
+
+
+def _ensure_online_exam_tables():
+    _ensure_question_bank_tables()
+    execute("CREATE TABLE IF NOT EXISTS coe_exam_delivery (examination_id INT UNSIGNED NOT NULL PRIMARY KEY, duration_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 60, instructions TEXT NULL, is_published TINYINT(1) NOT NULL DEFAULT 0, results_published TINYINT(1) NOT NULL DEFAULT 0, published_at DATETIME NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT fk_delivery_exam FOREIGN KEY (examination_id) REFERENCES coe_examinations(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+    execute("CREATE TABLE IF NOT EXISTS coe_exam_attempts (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, examination_id INT UNSIGNED NOT NULL, set_id INT UNSIGNED NOT NULL, student_user_id INT UNSIGNED NOT NULL, enrollment_id INT UNSIGNED NOT NULL, status ENUM('in_progress','submitted') NOT NULL DEFAULT 'in_progress', started_at DATETIME NOT NULL, deadline_at DATETIME NOT NULL, submitted_at DATETIME NULL, score TINYINT UNSIGNED NULL, UNIQUE KEY uq_exam_student (examination_id,student_user_id), CONSTRAINT fk_attempt_exam FOREIGN KEY (examination_id) REFERENCES coe_examinations(id) ON DELETE CASCADE, CONSTRAINT fk_attempt_set FOREIGN KEY (set_id) REFERENCES coe_exam_sets(id), CONSTRAINT fk_attempt_student FOREIGN KEY (student_user_id) REFERENCES coe_users(id), CONSTRAINT fk_attempt_enrollment FOREIGN KEY (enrollment_id) REFERENCES coe_enrollments(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+    execute("CREATE TABLE IF NOT EXISTS coe_exam_answers (id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, attempt_id INT UNSIGNED NOT NULL, exam_question_id INT UNSIGNED NOT NULL, selected_option CHAR(1) NOT NULL, saved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uq_attempt_question (attempt_id,exam_question_id), CONSTRAINT fk_answer_attempt FOREIGN KEY (attempt_id) REFERENCES coe_exam_attempts(id) ON DELETE CASCADE, CONSTRAINT fk_answer_exam_question FOREIGN KEY (exam_question_id) REFERENCES coe_exam_questions(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4")
+
+def _assigned_course_ids(user_id):
+    return [int(r['course_id']) for r in rows(
+        'SELECT course_id FROM coe_trainer_courses WHERE trainer_user_id = %s', [user_id]
+    )]
+
+
+def portal_question_banks(request):
+    u, resp = _require_staff_or_trainer(request)
+    if resp:
+        return resp
+    _ensure_trainer_courses_table()
+    _ensure_question_bank_tables()
+    is_admin = u.get('role') == 'admin'
+    error = ''
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        try:
+            if action == 'assign_trainer_courses':
+                if not is_admin:
+                    raise ValueError('Only Admin can assign courses to trainers.')
+
+                trainer_id = integer(request.POST, 'trainer_id')
+
+                trainer = one(
+                    "SELECT id FROM coe_users WHERE id=%s AND role='trainer'",
+                    [trainer_id]
+                )
+                if not trainer:
+                    raise ValueError('Selected trainer does not exist.')
+
+                raw_course_ids = request.POST.getlist('course_ids')
+                course_ids = []
+
+                for raw_id in raw_course_ids:
+                    if not str(raw_id).isdigit():
+                        raise ValueError('Invalid course selected.')
+                    course_ids.append(int(raw_id))
+
+                course_ids = list(dict.fromkeys(course_ids))
+
+                if course_ids:
+                    placeholders = ','.join(['%s'] * len(course_ids))
+                    valid_courses = rows(
+                        f'SELECT id FROM coe_courses WHERE active=1 AND id IN ({placeholders})',
+                        course_ids
+                    )
+                    valid_ids = {int(c['id']) for c in valid_courses}
+
+                    if len(valid_ids) != len(course_ids):
+                        raise ValueError('One or more selected courses are invalid or inactive.')
+
+                with transaction.atomic():
+                    execute(
+                        'DELETE FROM coe_trainer_courses WHERE trainer_user_id=%s',
+                        [trainer_id]
+                    )
+
+                    for course_id in course_ids:
+                        execute(
+                            '''INSERT INTO coe_trainer_courses
+                            (trainer_user_id, course_id)
+                            VALUES (%s, %s)''',
+                            [trainer_id, course_id]
+                        )
+
+                messages.success(request, 'Trainer course assignments saved.')
+
+            elif action == 'create_bank':
+                if is_admin:
+                    raise ValueError('Question banks must be created by an assigned trainer.')
+                course_id = integer(request.POST, 'course_id')
+                if course_id not in _assigned_course_ids(int(u['id'])):
+                    raise ValueError('You are not assigned to this course.')
+                title = inp(request.POST, 'title', 180)
+                subject = str(request.POST.get('subject', '')).strip()[:150]
+                description = str(request.POST.get('description', '')).strip()
+                execute('INSERT INTO coe_question_banks(course_id, trainer_user_id, title, subject, description) VALUES(%s,%s,%s,%s,%s)',
+                        [course_id, int(u['id']), title, subject, description])
+                messages.success(request, 'Question bank created. You can now add MCQ questions.')
+
+            elif action == 'save_draft_questions':
+                bank_id = integer(request.POST, 'bank_id')
+                bank = one('SELECT * FROM coe_question_banks WHERE id=%s', [bank_id])
+
+                if not bank or (not is_admin and int(bank['trainer_user_id']) != int(u['id'])):
+                    raise ValueError('Question bank not found or access denied.')
+
+                if bank['status'] not in ('draft', 'revision_required'):
+                    raise ValueError('Only draft or revision-required banks can be edited.')
+
+                fields = [
+                    request.POST.getlist('question_text[]'),
+                    request.POST.getlist('option_a[]'),
+                    request.POST.getlist('option_b[]'),
+                    request.POST.getlist('option_c[]'),
+                    request.POST.getlist('option_d[]'),
+                    request.POST.getlist('correct_option[]'),
+                    request.POST.getlist('unit_name[]'),
+                    request.POST.getlist('difficulty[]'),
+                ]
+
+                if len({len(field) for field in fields}) != 1:
+                    raise ValueError('Some question fields are missing. Please check every question.')
+
+                if not fields[0]:
+                    raise ValueError('Please add at least one question.')
+
+                prepared = []
+
+                for i in range(len(fields[0])):
+                    question = fields[0][i].strip()
+                    options = [fields[j][i].strip() for j in range(1, 5)]
+                    correct = fields[5][i].strip().upper()
+                    unit = fields[6][i].strip()[:120]
+                    difficulty = fields[7][i].strip().lower()
+
+                    if not question or not all(options):
+                        raise ValueError(f'Complete the question and four options in Question {i + 1}.')
+
+                    if correct not in ('A', 'B', 'C', 'D'):
+                        raise ValueError(f'Select the correct answer in Question {i + 1}.')
+
+                    if difficulty not in ('easy', 'medium', 'hard'):
+                        difficulty = 'medium'
+
+                    prepared.append((
+                        question[:5000],
+                        *[option[:1000] for option in options],
+                        correct,
+                        unit,
+                        difficulty
+                    ))
+
+                execute('DELETE FROM coe_questions WHERE bank_id=%s', [bank_id])
+
+                for item in prepared:
+                    execute(
+                        '''INSERT INTO coe_questions
+                        (bank_id, question_text, option_a, option_b, option_c,
+                         option_d, correct_option, unit_name, difficulty, marks)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,1)''',
+                        [bank_id] + list(item)
+                    )
+
+                execute(
+                    "UPDATE coe_question_banks SET status='draft', admin_comment='' WHERE id=%s",
+                    [bank_id]
+                )
+
+                messages.success(request, f'Draft saved successfully: {len(prepared)} questions.')
+
+            elif action == 'add_question':
+                bank_id = integer(request.POST, 'bank_id')
+                bank = one('SELECT * FROM coe_question_banks WHERE id=%s', [bank_id])
+                if not bank or (not is_admin and int(bank['trainer_user_id']) != int(u['id'])):
+                    raise ValueError('Question bank not found or access denied.')
+                if bank['status'] not in ('draft', 'revision_required'):
+                    raise ValueError('Only draft or revision-required banks can be edited.')
+                question = inp(request.POST, 'question_text', 5000)
+                opts = [inp(request.POST, f'option_{x}', 1000) for x in 'abcd']
+                correct = choose(request.POST, 'correct_option', ('A','B','C','D'))
+                unit = str(request.POST.get('unit_name', '')).strip()[:120]
+                difficulty = choose(request.POST, 'difficulty', ('easy','medium','hard'))
+                execute('INSERT INTO coe_questions(bank_id,question_text,option_a,option_b,option_c,option_d,correct_option,unit_name,difficulty,marks) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,1)',
+                        [bank_id, question] + opts + [correct, unit, difficulty])
+                messages.success(request, 'Question added successfully (1 mark).')
+            elif action == 'edit_question':
+                qid = integer(request.POST, 'question_id')
+                bank_id = integer(request.POST, 'bank_id')
+                bank = one('SELECT * FROM coe_question_banks WHERE id=%s', [bank_id])
+                if not bank or (not is_admin and int(bank['trainer_user_id']) != int(u['id'])) or bank['status'] not in ('draft', 'revision_required'):
+                    raise ValueError('You cannot edit this question.')
+                question = inp(request.POST, 'question_text', 5000)
+                opts = [inp(request.POST, f'option_{x}', 1000) for x in 'abcd']
+                correct = choose(request.POST, 'correct_option', ('A','B','C','D'))
+                unit = str(request.POST.get('unit_name', '')).strip()[:120]
+                difficulty = choose(request.POST, 'difficulty', ('easy','medium','hard'))
+                execute('UPDATE coe_questions SET question_text=%s,option_a=%s,option_b=%s,option_c=%s,option_d=%s,correct_option=%s,unit_name=%s,difficulty=%s WHERE id=%s AND bank_id=%s',
+                        [question] + opts + [correct, unit, difficulty, qid, bank_id])
+                messages.success(request, 'Question updated successfully.')
+            elif action == 'delete_question':
+                qid = integer(request.POST, 'question_id')
+                bank_id = integer(request.POST, 'bank_id')
+                bank = one('SELECT * FROM coe_question_banks WHERE id=%s', [bank_id])
+                if not bank or (not is_admin and int(bank['trainer_user_id']) != int(u['id'])) or bank['status'] not in ('draft','revision_required'):
+                    raise ValueError('You cannot delete this question.')
+                execute('DELETE FROM coe_questions WHERE id=%s AND bank_id=%s', [qid, bank_id])
+                messages.success(request, 'Question deleted.')
+            elif action == 'submit_bank':
+                bank_id = integer(request.POST, 'bank_id')
+                bank = one('SELECT * FROM coe_question_banks WHERE id=%s', [bank_id])
+                if not bank or int(bank['trainer_user_id']) != int(u['id']):
+                    raise ValueError('Question bank not found.')
+                count = int(value('SELECT COUNT(*) FROM coe_questions WHERE bank_id=%s', [bank_id]) or 0)
+                if count < 30:
+                    raise ValueError('Add at least 30 questions before submitting this question bank.')
+                execute("UPDATE coe_question_banks SET status='submitted', admin_comment='' WHERE id=%s", [bank_id])
+                messages.success(request, 'Question bank submitted to Admin for approval.')
+            elif action in ('approve_bank','reject_bank','request_revision','review_bank'):
+                if not is_admin:
+                    raise ValueError('Only Admin can review question banks.')
+                bank_id = integer(request.POST, 'bank_id')
+                decision = (request.POST.get('decision') or '').strip()
+                if action == 'review_bank' and decision not in ('approved','revision_requested','rejected'):
+                    raise ValueError('Select a valid review decision.')
+                status = {'approve_bank':'approved','reject_bank':'rejected','request_revision':'revision_required','review_bank':{'approved':'approved','revision_requested':'revision_required','rejected':'rejected'}.get(decision, 'submitted')}.get(action, 'submitted')
+                comment = str(request.POST.get('admin_comment') or request.POST.get('admin_feedback') or '').strip()[:1000]
+                execute('UPDATE coe_question_banks SET status=%s, admin_comment=%s WHERE id=%s', [status, comment, bank_id])
+                messages.success(request, 'Question bank review status updated.')
+            else:
+                raise ValueError('Unknown action.')
+        except (ValueError, IntegrityError) as exc:
+            messages.error(request, str(exc) or 'Unable to save the question bank change.')
+        return redirect('/portal/question-banks.php')
+
+   
+    trainers = []
+
+    if is_admin:
+        trainers = rows(
+            "SELECT id, name, email FROM coe_users WHERE role='trainer' ORDER BY name"
+        )
+
+        banks = rows('''SELECT qb.*, c.title AS course_title, u.name AS trainer_name,
+                        (SELECT COUNT(*) FROM coe_questions q WHERE q.bank_id=qb.id) AS question_count
+                        FROM coe_question_banks qb JOIN coe_courses c ON c.id=qb.course_id
+                        JOIN coe_users u ON u.id=qb.trainer_user_id ORDER BY qb.created_at DESC''')
+
+        courses = rows(
+            'SELECT id,title,domain FROM coe_courses WHERE active=1 ORDER BY title'
+        )
+
+    else:
+        ids = _assigned_course_ids(int(u['id']))
+        courses = []
+
+        if ids:
+            marks = ','.join(['%s'] * len(ids))
+            courses = rows(
+                f'SELECT id,title,domain FROM coe_courses WHERE id IN ({marks}) ORDER BY title',
+                ids
+            )
+
+        banks = rows('''SELECT qb.*, c.title AS course_title,
+                        (SELECT COUNT(*) FROM coe_questions q WHERE q.bank_id=qb.id) AS question_count
+                        FROM coe_question_banks qb JOIN coe_courses c ON c.id=qb.course_id
+                        WHERE qb.trainer_user_id=%s ORDER BY qb.created_at DESC''',
+                     [int(u['id'])])
+
+
+            
+    selected_bank = None
+    questions = []
+
+    selected_id = request.GET.get('bank_id') or request.GET.get('bank', '')
+
+    if selected_id.isdigit():
+        selected_bank = one(
+            'SELECT qb.*, c.title AS course_title, u.name AS trainer_name '
+            'FROM coe_question_banks qb '
+            'JOIN coe_courses c ON c.id=qb.course_id '
+            'JOIN coe_users u ON u.id=qb.trainer_user_id '
+            'WHERE qb.id=%s',
+            [int(selected_id)]
+        )
+
+        if selected_bank and (
+            is_admin or int(selected_bank['trainer_user_id']) == int(u['id'])
+        ):
+            questions = rows(
+                'SELECT * FROM coe_questions WHERE bank_id=%s ORDER BY id',
+                [int(selected_id)]
+            )
+        else:
+            selected_bank = None
+
+    return render(request, 'portal/question_banks.html', {
+        'page_title': 'Question Bank Management',
+        'is_qb_admin': is_admin,
+        'is_admin': is_admin,
+        'trainers': trainers,
+        'qb_courses': courses,
+        'courses': courses,
+        'question_banks': banks,
+        'banks': banks,
+        'selected_bank': selected_bank,
+        'bank_questions': questions,
+        'questions': questions,
+    })
+
+
+
+def portal_exam_generator(request):
+    u, resp = _require_admin(request)
+    if resp:
+        return resp
+    _ensure_online_exam_tables()
+    if request.method == 'POST':
+        action = (request.POST.get('action') or 'generate').strip()
+        try:
+            if action in ('publish_exam','unpublish_exam','publish_results','hide_results'):
+                exam_id = integer(request.POST, 'exam_id')
+                if action == 'publish_exam':
+                    execute('UPDATE coe_exam_delivery SET is_published=1,published_at=NOW() WHERE examination_id=%s',[exam_id])
+                elif action == 'unpublish_exam':
+                    execute('UPDATE coe_exam_delivery SET is_published=0 WHERE examination_id=%s',[exam_id])
+                elif action == 'publish_results':
+                    execute('UPDATE coe_exam_delivery SET results_published=1 WHERE examination_id=%s',[exam_id])
+                else:
+                    execute('UPDATE coe_exam_delivery SET results_published=0 WHERE examination_id=%s',[exam_id])
+                messages.success(request,'Online examination settings updated.')
+                return redirect('/portal/exam-generator.php')
+            course_id = integer(request.POST,'course_id')
+            title = inp(request.POST,'title',180) or inp(request.POST,'exam_title',180)
+            subject = str(request.POST.get('subject','')).strip()[:150]
+            instructions = str(request.POST.get('instructions','')).strip()[:5000]
+            duration = integer(request.POST,'duration_minutes',5,240)
+            bank_ids = sorted({int(x) for x in request.POST.getlist('bank_ids') if str(x).isdigit()})
+            set_count = integer(request.POST,'set_count',1,3)
+            if not title or not bank_ids:
+                raise ValueError('Enter an examination title and select approved Question Banks.')
+            marks = ','.join(['%s']*len(bank_ids))
+            approved = rows(f"SELECT id FROM coe_question_banks WHERE id IN ({marks}) AND course_id=%s AND status='approved'", bank_ids+[course_id])
+            valid_ids = [int(x['id']) for x in approved]
+            if len(valid_ids) != len(bank_ids):
+                raise ValueError('Selected banks must all be approved and belong to the selected course.')
+            marks = ','.join(['%s']*len(valid_ids))
+            qrows = rows(f'SELECT id FROM coe_questions WHERE bank_id IN ({marks}) ORDER BY id',valid_ids)
+            qids = [int(x['id']) for x in qrows]
+            if len(qids) < 30*set_count:
+                raise ValueError(f'{len(qids)} unique questions available; {30*set_count} required for {set_count} sets.')
+            import random
+            random.SystemRandom().shuffle(qids)
+            with transaction.atomic():
+                execute('INSERT INTO coe_examinations(course_id,title,subject,created_by,question_count,total_marks) VALUES(%s,%s,%s,%s,30,30)',[course_id,title,subject,int(u['id'])])
+                exam_id = int(value('SELECT LAST_INSERT_ID()'))
+                execute('INSERT INTO coe_exam_delivery(examination_id,duration_minutes,instructions) VALUES(%s,%s,%s)',[exam_id,duration,instructions])
+                for idx in range(set_count):
+                    selected = qids[idx*30:(idx+1)*30]
+                    random.SystemRandom().shuffle(selected)
+                    execute('INSERT INTO coe_exam_sets(examination_id,set_label) VALUES(%s,%s)',[exam_id,f'Set {chr(65+idx)}'])
+                    set_id = int(value('SELECT LAST_INSERT_ID()'))
+                    for order,qid in enumerate(selected,1):
+                        q = one('SELECT option_a,option_b,option_c,option_d,correct_option FROM coe_questions WHERE id=%s',[qid])
+                        opts = [q[f'option_{k.lower()}'] for k in 'abcd']
+                        correct_text = q[f"option_{q['correct_option'].lower()}"]
+                        random.SystemRandom().shuffle(opts)
+                        shown = [{'key':chr(65+i),'text':opt} for i,opt in enumerate(opts)]
+                        answer = next(x['key'] for x in shown if x['text']==correct_text)
+                        execute('INSERT INTO coe_exam_questions(set_id,question_id,question_order,options_json,correct_option) VALUES(%s,%s,%s,%s,%s)',[set_id,qid,order,json.dumps(shown,ensure_ascii=False),answer])
+            messages.success(request,'Online examination created with 30 questions per set. Publish it when ready for students.')
+        except (ValueError,IntegrityError) as exc:
+            messages.error(request,str(exc) or 'Unable to generate examination.')
+        return redirect('/portal/exam-generator.php')
+    courses = rows('SELECT id,title,domain FROM coe_courses WHERE active=1 ORDER BY title')
+    selected_course = (request.GET.get('course_id') or '').strip()
+    banks=[]
+    if selected_course.isdigit():
+        banks=rows("SELECT qb.id,qb.course_id,qb.title,qb.subject,c.title AS course_title,u.name AS trainer_name,(SELECT COUNT(*) FROM coe_questions q WHERE q.bank_id=qb.id) AS question_count FROM coe_question_banks qb JOIN coe_courses c ON c.id=qb.course_id JOIN coe_users u ON u.id=qb.trainer_user_id WHERE qb.status='approved' AND qb.course_id=%s ORDER BY qb.title",[int(selected_course)])
+    exams=rows('SELECT e.*,c.title AS course_title,d.duration_minutes,d.is_published,d.results_published,(SELECT COUNT(*) FROM coe_exam_sets s WHERE s.examination_id=e.id) AS set_count FROM coe_examinations e JOIN coe_courses c ON c.id=e.course_id LEFT JOIN coe_exam_delivery d ON d.examination_id=e.id ORDER BY e.id DESC LIMIT 50')
+    return render(request,'portal/exam_generator.html',{'page_title':'Online Examination Management','courses':courses,'selected_course':selected_course,'approved_banks':banks,'exams':exams})
+
+
+def portal_exam_preview(request):
+    u, resp = _require_admin(request)
+    if resp:
+        return resp
+    _ensure_question_bank_tables()
+    exam_id = request.GET.get('exam','')
+    if not exam_id.isdigit():
+        return HttpResponseNotFound('Examination not found.')
+    exam = one('SELECT e.*,c.title AS course_title FROM coe_examinations e JOIN coe_courses c ON c.id=e.course_id WHERE e.id=%s',[int(exam_id)])
+    if not exam:
+        return HttpResponseNotFound('Examination not found.')
+    sets = rows('SELECT * FROM coe_exam_sets WHERE examination_id=%s ORDER BY id',[int(exam_id)])
+    for s in sets:
+        s['questions'] = rows('''SELECT eq.question_order,eq.options_json,eq.correct_option,q.question_text
+             FROM coe_exam_questions eq JOIN coe_questions q ON q.id=eq.question_id
+             WHERE eq.set_id=%s ORDER BY eq.question_order''',[s['id']])
+        for q in s['questions']:
+            q['options'] = json.loads(q['options_json'])
+    return render(request,'portal/exam_preview.html',{'page_title':'Examination Preview','exam':exam,'exam_sets':sets})
+
+
+def _finish_exam_attempt(attempt_id):
+    attempt=one('SELECT * FROM coe_exam_attempts WHERE id=%s',[attempt_id])
+    if not attempt or attempt['status']=='submitted': return attempt
+    score=int(value('SELECT COUNT(*) FROM coe_exam_answers a JOIN coe_exam_questions q ON q.id=a.exam_question_id WHERE a.attempt_id=%s AND a.selected_option=q.correct_option',[attempt_id]) or 0)
+    execute("UPDATE coe_exam_attempts SET status='submitted',submitted_at=NOW(),score=%s WHERE id=%s AND status='in_progress'",[score,attempt_id])
+    return one('SELECT * FROM coe_exam_attempts WHERE id=%s',[attempt_id])
+
+
+def portal_online_exams(request):
+    u,resp=_require_user(request)
+    if resp:return resp
+    if u.get('role')!='student':return HttpResponseForbidden('Student access only.')
+    _ensure_online_exam_tables()
+   
+    student_id = int(u['id'])
+
+    exams = rows("""
+        SELECT
+            e.id,
+            e.title,
+            e.subject,
+            e.total_marks,
+            d.duration_minutes,
+            d.results_published,
+            c.title AS course_title,
+
+            (
+                SELECT MIN(en.id)
+                FROM coe_enrollments en
+                JOIN coe_batches b ON b.id = en.batch_id
+                WHERE en.user_id = %s
+                  AND en.status = 'registered'
+                  AND b.course_id = e.course_id
+            ) AS enrollment_id,
+
+            (
+                SELECT a.id
+                FROM coe_exam_attempts a
+                WHERE a.examination_id = e.id
+                  AND a.student_user_id = %s
+                LIMIT 1
+            ) AS attempt_id,
+
+            (
+                SELECT a.status
+                FROM coe_exam_attempts a
+                WHERE a.examination_id = e.id
+                  AND a.student_user_id = %s
+                LIMIT 1
+            ) AS attempt_status
+
+        FROM coe_examinations e
+        JOIN coe_courses c ON c.id = e.course_id
+        JOIN coe_exam_delivery d ON d.examination_id = e.id
+
+        WHERE
+        (
+            d.is_published = 1
+            OR
+            (
+                d.results_published = 1
+                AND EXISTS (
+                    SELECT 1
+                    FROM coe_exam_attempts old_attempt
+                    WHERE old_attempt.examination_id = e.id
+                      AND old_attempt.student_user_id = %s
+                      AND old_attempt.status = 'submitted'
+                )
+            )
+        )
+
+        AND EXISTS (
+            SELECT 1
+            FROM coe_enrollments en
+            JOIN coe_batches b ON b.id = en.batch_id
+            WHERE en.user_id = %s
+              AND en.status = 'registered'
+              AND b.course_id = e.course_id
+        )
+
+        ORDER BY e.id DESC
+    """, [
+        student_id,
+        student_id,
+        student_id,
+        student_id,
+        student_id
+    ])
+
+    return render(request,'portal/online_exams.html',{'page_title':'My Online Examinations','online_exams':exams})
+
+
+def portal_online_exam_start(request):
+    u,resp=_require_user(request)
+    if resp:return resp
+    if request.method!='POST' or u.get('role')!='student':return HttpResponseForbidden('Student access only.')
+    _ensure_online_exam_tables()
+    try:
+        exam_id=integer(request.POST,'exam_id'); enrollment_id=integer(request.POST,'enrollment_id')
+        en=one("SELECT en.id,b.course_id FROM coe_enrollments en JOIN coe_batches b ON b.id=en.batch_id WHERE en.id=%s AND en.user_id=%s AND en.status='registered'",[enrollment_id,int(u['id'])])
+        ex=one('SELECT e.id,d.duration_minutes FROM coe_examinations e JOIN coe_exam_delivery d ON d.examination_id=e.id WHERE e.id=%s AND e.course_id=%s AND d.is_published=1',[exam_id,int(en['course_id']) if en else -1])
+        if not en or not ex:raise ValueError('This examination is not available for your registered course.')
+        attempt=one('SELECT id FROM coe_exam_attempts WHERE examination_id=%s AND student_user_id=%s',[exam_id,int(u['id'])])
+        if not attempt:
+            sets=rows('SELECT id FROM coe_exam_sets WHERE examination_id=%s ORDER BY id',[exam_id])
+            if not sets:raise ValueError('No examination set is available.')
+            chosen=secrets.choice(sets)
+            now=datetime.datetime.now(); deadline=now+datetime.timedelta(minutes=int(ex['duration_minutes']))
+            execute("INSERT INTO coe_exam_attempts(examination_id,set_id,student_user_id,enrollment_id,status,started_at,deadline_at) VALUES(%s,%s,%s,%s,'in_progress',%s,%s)",[exam_id,int(chosen['id']),int(u['id']),enrollment_id,now,deadline])
+            attempt_id=int(value('SELECT LAST_INSERT_ID()'))
+        else:attempt_id=int(attempt['id'])
+        return redirect(f'/portal/online-exam/take/?attempt={attempt_id}')
+    except (ValueError,IntegrityError) as exc:
+        messages.error(request,str(exc)); return redirect('/portal/online-exams/')
+
+
+def portal_online_exam_take(request):
+    u,resp=_require_user(request)
+    if resp:return resp
+    if u.get('role')!='student':return HttpResponseForbidden('Student access only.')
+    _ensure_online_exam_tables(); raw=(request.GET.get('attempt') or '').strip()
+    if not raw.isdigit():return HttpResponseNotFound('Attempt not found.')
+    a=one('SELECT a.*,e.title,e.total_marks,d.instructions,s.set_label FROM coe_exam_attempts a JOIN coe_examinations e ON e.id=a.examination_id JOIN coe_exam_delivery d ON d.examination_id=e.id JOIN coe_exam_sets s ON s.id=a.set_id WHERE a.id=%s AND a.student_user_id=%s',[int(raw),int(u['id'])])
+    if not a:return HttpResponseNotFound('Attempt not found.')
+    if a['status']=='in_progress' and datetime.datetime.now()>=a['deadline_at']:a=_finish_exam_attempt(int(a['id']))
+    if a['status']=='submitted':return redirect(f"/portal/online-exam/result/?attempt={a['id']}")
+    qs=rows('SELECT eq.id AS exam_question_id,eq.question_order,q.question_text,eq.options_json FROM coe_exam_questions eq JOIN coe_questions q ON q.id=eq.question_id WHERE eq.set_id=%s ORDER BY eq.question_order',[int(a['set_id'])])
+    saved=rows('SELECT exam_question_id,selected_option FROM coe_exam_answers WHERE attempt_id=%s',[int(a['id'])]); mp={int(x['exam_question_id']):x['selected_option'] for x in saved}
+    for q in qs:q['options']=json.loads(q['options_json']); q['selected_option']=mp.get(int(q['exam_question_id']),'')
+    remain=max(0,int((a['deadline_at']-datetime.datetime.now()).total_seconds()))
+    return render(request,'portal/online_exam_take.html',{'page_title':a['title'],'attempt':a,'questions':qs,'remaining_seconds':remain})
+
+
+def portal_online_exam_save(request):
+    u,resp=_require_user(request)
+    if resp:return resp
+    if request.method!='POST' or u.get('role')!='student':return JsonResponse({'ok':False},status=403)
+    _ensure_online_exam_tables()
+    try:
+        aid=integer(request.POST,'attempt_id'); qid=integer(request.POST,'exam_question_id'); choice=choose(request.POST,'selected_option',('A','B','C','D'))
+        a=one('SELECT * FROM coe_exam_attempts WHERE id=%s AND student_user_id=%s',[aid,int(u['id'])])
+        if not a or a['status']!='in_progress':return JsonResponse({'ok':False,'error':'Attempt closed.'},status=409)
+        if datetime.datetime.now()>=a['deadline_at']:_finish_exam_attempt(aid); return JsonResponse({'ok':False,'error':'Time expired.'},status=409)
+        if not one('SELECT id FROM coe_exam_questions WHERE id=%s AND set_id=%s',[qid,int(a['set_id'])]):return JsonResponse({'ok':False,'error':'Invalid question.'},status=400)
+        execute('INSERT INTO coe_exam_answers(attempt_id,exam_question_id,selected_option) VALUES(%s,%s,%s) ON DUPLICATE KEY UPDATE selected_option=VALUES(selected_option)',[aid,qid,choice])
+        return JsonResponse({'ok':True})
+    except ValueError as exc:return JsonResponse({'ok':False,'error':str(exc)},status=400)
+
+
+def portal_online_exam_submit(request):
+    u,resp=_require_user(request)
+    if resp:return resp
+    if request.method!='POST' or u.get('role')!='student':return HttpResponseForbidden('Student access only.')
+    _ensure_online_exam_tables(); raw=(request.POST.get('attempt_id') or '').strip()
+    if not raw.isdigit():return HttpResponseNotFound('Attempt not found.')
+    a=one('SELECT id FROM coe_exam_attempts WHERE id=%s AND student_user_id=%s',[int(raw),int(u['id'])])
+    if not a:return HttpResponseNotFound('Attempt not found.')
+    _finish_exam_attempt(int(a['id']))
+    return redirect(f"/portal/online-exam/result/?attempt={a['id']}")
+
+
+def portal_online_exam_result(request):
+    u,resp=_require_user(request)
+    if resp:return resp
+    if u.get('role')!='student':return HttpResponseForbidden('Student access only.')
+    _ensure_online_exam_tables(); raw=(request.GET.get('attempt') or '').strip()
+    if not raw.isdigit():return HttpResponseNotFound('Result not found.')
+    a=one('SELECT a.*,e.title,e.total_marks,d.results_published,c.title AS course_title FROM coe_exam_attempts a JOIN coe_examinations e ON e.id=a.examination_id JOIN coe_exam_delivery d ON d.examination_id=e.id JOIN coe_courses c ON c.id=e.course_id WHERE a.id=%s AND a.student_user_id=%s',[int(raw),int(u['id'])])
+    if not a:return HttpResponseNotFound('Result not found.')
+    if a['status']!='submitted':return redirect(f"/portal/online-exam/take/?attempt={a['id']}")
+    return render(request,'portal/online_exam_result.html',{'page_title':'Examination Result','attempt':a,'result_visible':bool(a['results_published'])})
+
+
+def portal_exam_results(request):
+    u, resp = _require_staff_or_trainer(request)
+    if resp:
+        return resp
+
+    _ensure_online_exam_tables()
+    _ensure_trainer_courses_table()
+
+    is_admin = u.get('role') == 'admin'
+
+    sql = """
+        SELECT
+            a.id AS attempt_id,
+            a.status AS attempt_status,
+            a.score,
+            a.started_at,
+            a.submitted_at,
+            e.id AS examination_id,
+            e.title AS exam_title,
+            e.total_marks,
+            c.id AS course_id,
+            c.title AS course_title,
+            st.name AS student_name,
+            st.email AS student_email
+        FROM coe_exam_attempts a
+        JOIN coe_examinations e ON e.id = a.examination_id
+        JOIN coe_courses c ON c.id = e.course_id
+        JOIN coe_users st ON st.id = a.student_user_id
+    """
+
+    args = []
+
+    if not is_admin:
+        assigned_ids = _assigned_course_ids(int(u['id']))
+
+        if not assigned_ids:
+            results = []
+        else:
+            placeholders = ','.join(['%s'] * len(assigned_ids))
+            sql += f" WHERE e.course_id IN ({placeholders})"
+            args.extend(assigned_ids)
+            sql += " ORDER BY a.id DESC"
+            results = rows(sql, args)
+    else:
+        sql += " ORDER BY a.id DESC"
+        results = rows(sql)
+
+    for r in results:
+        r['percentage'] = None
+        r['result_label'] = 'Pending'
+
+        if r['attempt_status'] == 'submitted':
+            total = float(r['total_marks'] or 0)
+            score = float(r['score'] or 0)
+
+            if total > 0:
+                percentage = round((score / total) * 100, 2)
+                r['percentage'] = percentage
+                r['result_label'] = 'Pass' if percentage >= 40 else 'Fail'
+            else:
+                r['result_label'] = 'Submitted'
+
+    return render(
+        request,
+        'portal/exam_results.html',
+        {
+            'page_title': 'Online Examination Results',
+            'results': results,
+            'is_admin': is_admin,
+            'total_results': len(results),
+        }
+    )
+

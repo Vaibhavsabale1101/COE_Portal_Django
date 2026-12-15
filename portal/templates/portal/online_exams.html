@@ -1,0 +1,7 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel"><h2>My Online Examinations</h2><p class="muted">Published examinations and examinations with published results are shown here for your registered courses.</p>
+<div class="tablewrap"><table><thead><tr><th>Examination</th><th>Course</th><th>Duration</th><th>Status</th><th>Action</th></tr></thead><tbody>
+{% for exam in online_exams %}<tr><td><strong>{{ exam.title }}</strong>{% if exam.subject %}<div class="muted">{{ exam.subject }}</div>{% endif %}</td><td>{{ exam.course_title }}</td><td>{{ exam.duration_minutes }} minutes</td><td>{% if exam.attempt_status == 'submitted' %}Submitted{% elif exam.attempt_status == 'in_progress' %}In progress{% else %}Not started{% endif %}</td><td>{% if exam.attempt_id %}{% if exam.attempt_status == 'submitted' %}<a href="/portal/online-exam/result/?attempt={{ exam.attempt_id }}">View result</a>{% else %}<a href="/portal/online-exam/take/?attempt={{ exam.attempt_id }}">Continue exam</a>{% endif %}{% else %}<form method="post" action="/portal/online-exam/start/">{% csrf_token %}<input type="hidden" name="exam_id" value="{{ exam.id }}"><input type="hidden" name="enrollment_id" value="{{ exam.enrollment_id }}"><button class="primary" type="submit">Start examination</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="5">No examinations or published results are currently available for your registered courses.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

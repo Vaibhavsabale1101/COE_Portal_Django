@@ -1,40 +1,80 @@
+
 {% extends 'portal/base.html' %}
+
 {% block content %}
-{% if not ex %}
-  <section class="empty">
-    {% if b.id %}
-      Schedule the offline exam from <a href="/portal/batch.php?id={{ b.id }}">batch management</a> first.
-    {% else %}
-      No assigned course batch found yet. Check <a href="/portal/trainer.php">Trainer workspace</a> or <a href="/portal/batches.php">Batches</a>.
-    {% endif %}
-  </section>
-{% else %}
-  <section class="panel">
-    <h2>{{ ex.title }}</h2>
-    <p>{{ ex.exam_date_str }} · Maximum {{ ex.max_marks }} marks · Pass threshold {{ b.pass_min }}%</p>
-    <p class="muted">Blank entries leave existing marks unchanged. Enter zero for a scored zero; unassessed students remain pending.</p>
-    <form action="/portal/action.php" method="post">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="marks">
-      <input type="hidden" name="batch_id" value="{{ b.id }}">
-      <div class="tablewrap">
+
+<section class="panel">
+    <h2>Online Examination Results</h2>
+
+    <p class="muted">
+        Submitted examination attempts are evaluated using a 40% passing
+        threshold. In-progress attempts remain Pending.
+    </p>
+
+    <div class="tablewrap">
         <table>
-          <thead><tr><th>Student</th><th>Marks obtained</th></tr></thead>
-          <tbody>
-            {% for st in students_list %}
-            <tr>
-              <td>{{ st.name }} · #{{ st.id }}</td>
-              <td>
-                <label class="sr-only" for="m{{ st.id }}">Marks for {{ st.name }}</label>
-                <input id="m{{ st.id }}" name="marks[{{ st.id }}]" type="number" min="0" max="{{ ex.max_marks }}" step="0.01" value="{{ st.marks|default_if_none:'' }}">
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Course</th>
+                    <th>Examination</th>
+                    <th>Marks</th>
+                    <th>Percentage</th>
+                    <th>Result</th>
+                    <th>Submitted At</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for r in online_results %}
+                <tr>
+                    <td>
+                        <strong>{{ r.student_name }}</strong>
+                        <br>
+                        <small>{{ r.student_email }}</small>
+                    </td>
+
+                    <td>{{ r.course_title }}</td>
+
+                    <td>{{ r.exam_title }}</td>
+
+                    <td>
+                        {% if r.attempt_status == 'submitted' %}
+                            {{ r.score|default:0 }} / {{ r.total_marks }}
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.percentage != None %}
+                            {{ r.percentage }}%
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+
+                    <td>{{ r.result_label }}</td>
+
+                    <td>
+                        {% if r.submitted_at %}
+                            {{ r.submitted_at }}
+                        {% else %}
+                            Not submitted
+                        {% endif %}
+                    </td>
+                </tr>
+
+                {% empty %}
+                <tr>
+                    <td colspan="7">
+                        No online examination attempts found.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
         </table>
-      </div>
-      <button class="primary">Save marks</button>
-    </form>
-  </section>
-{% endif %}
+    </div>
+</section>
+
 {% endblock %}

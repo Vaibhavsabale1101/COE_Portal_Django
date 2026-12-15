@@ -1,0 +1,98 @@
+
+{% extends "portal/base.html" %}
+
+{% block content %}
+
+<section class="panel">
+    <h2>Online Examination Results</h2>
+
+    <p class="muted">
+        {% if is_admin %}
+            You can view examination results across all courses.
+        {% else %}
+            You can view results only for your assigned courses.
+        {% endif %}
+    </p>
+
+    <p>
+        <strong>Total attempts:</strong> {{ total_results }}
+    </p>
+</section>
+
+<section class="panel">
+    <div class="tablewrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Course</th>
+                    <th>Examination</th>
+                    <th>Marks</th>
+                    <th>Percentage</th>
+                    <th>Result</th>
+                    <th>Submitted At</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for r in results %}
+                <tr>
+                    <td>
+                        <strong>{{ r.student_name }}</strong>
+                        <br>
+                        <small>{{ r.student_email }}</small>
+                    </td>
+
+                    <td>{{ r.course_title }}</td>
+                    <td>{{ r.exam_title }}</td>
+
+                    <td>
+                        {% if r.attempt_status == 'submitted' %}
+                            {{ r.score|default:0 }} / {{ r.total_marks }}
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.percentage is not None %}
+                            {{ r.percentage }}%
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.result_label == 'Pass' %}
+                            <span class="badge">Pass</span>
+                        {% elif r.result_label == 'Fail' %}
+                            <span class="badge">Fail</span>
+                        {% elif r.result_label == 'Pending' %}
+                            <span class="badge">Pending</span>
+                        {% else %}
+                            <span class="badge">Submitted</span>
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.submitted_at %}
+                            {{ r.submitted_at }}
+                        {% else %}
+                            Not submitted
+                        {% endif %}
+                    </td>
+                </tr>
+
+                {% empty %}
+                <tr>
+                    <td colspan="7">
+                        No online examination attempts found.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{% endblock %}

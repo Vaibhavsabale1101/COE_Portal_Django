@@ -1,0 +1,34 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h2>{{ attempt.title }}</h2><p class="muted">{{ attempt.set_label }} · 30 questions · 30 marks</p></div><div><strong>Time remaining: <span id="exam-timer">--:--</span></strong><div id="save-status" class="muted">Answers save automatically.</div></div></div>
+{% if attempt.instructions %}<p>{{ attempt.instructions|linebreaksbr }}</p>{% endif %}
+<form id="submit-exam" method="post" action="/portal/online-exam/submit/">{% csrf_token %}<input type="hidden" name="attempt_id" value="{{ attempt.id }}"><button class="primary" type="submit" onclick="return confirm('Submit your examination now? You cannot change answers after submission.')">Submit Examination</button></form>
+</section>
+{% for q in questions %}<section class="panel"><h3>Q{{ q.question_order }}. {{ q.question_text }}</h3>{% for option in q.options %}<label style="display:block;margin:8px 0"><input type="radio" name="q{{ q.exam_question_id }}" value="{{ option.key }}" data-question="{{ q.exam_question_id }}" {% if q.selected_option == option.key %}checked{% endif %}> {{ option.key }}. {{ option.text }}</label>{% endfor %}</section>{% endfor %}
+<script>
+(function(){
+ const saveUrl='/portal/online-exam/save/';
+ const attemptId='{{ attempt.id }}';
+ const csrf=document.querySelector('#submit-exam input[name=csrfmiddlewaretoken]').value;
+ const status=document.getElementById('save-status');
+ const submitForm=document.getElementById('submit-exam');
+ let pending=[];
+ document.querySelectorAll('input[type=radio][data-question]').forEach(function(el){
+   el.addEventListener('change',function(){
+     const body=new URLSearchParams({attempt_id:attemptId,exam_question_id:el.dataset.question,selected_option:el.value,csrfmiddlewaretoken:csrf});
+     status.textContent='Saving answer...';
+     const savePromise=fetch(saveUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-CSRFToken':csrf},body:body.toString(),credentials:'same-origin',keepalive:true})
+       .then(r=>r.json()).then(data=>{status.textContent=data.ok?'All answers saved.':(data.error||'Save failed.');})
+       .catch(()=>{status.textContent='Connection issue. Your answer may not have saved; try selecting it again.';});
+     pending.push(savePromise);
+     savePromise.finally(()=>{pending=pending.filter(x=>x!==savePromise);});
+   });
+ });
+ submitForm.addEventListener('submit',async function(event){event.preventDefault();await Promise.allSettled(pending);submitForm.submit();});
+ let remaining={{ remaining_seconds|default:0 }};
+ const timer=document.getElementById('exam-timer');
+ function tick(){const m=Math.floor(remaining/60),s=remaining%60;timer.textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');if(remaining<=0){document.getElementById('submit-exam').requestSubmit();return;}remaining--;}
+ tick();setInterval(tick,1000);
+})();
+</script>
+{% endblock %}

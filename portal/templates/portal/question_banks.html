@@ -1,0 +1,179 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<style>
+.qb-wrap{display:grid;gap:18px}.qb-card{border:1px solid var(--border,#ddd);border-radius:12px;padding:16px;margin:12px 0}
+.qb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.qb-card label{display:block;margin:9px 0}.qb-card input,.qb-card textarea,.qb-card select{width:100%;box-sizing:border-box}
+.qb-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.qb-plus{border:0;border-radius:50%;width:42px;height:42px;font-size:26px;cursor:pointer}
+.qb-muted{opacity:.75}.qb-question-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+</style>
+
+<div class="qb-wrap">
+{% if is_qb_admin %}
+<section class="panel">
+  <h2>Assign courses to trainers</h2>
+  <p class="muted">Choose a trainer and assign the courses for which they can prepare Question Banks.</p>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="assign_trainer_courses">
+    <label>Select trainer
+      <select name="trainer_id" required>
+        <option value="">Select trainer</option>
+        {% for trainer in trainers %}<option value="{{ trainer.id }}">{{ trainer.name }} — {{ trainer.email }}</option>{% endfor %}
+      </select>
+    </label>
+    <h3>Courses</h3>
+    <div class="formgrid">
+      {% for course in courses %}<label class="check"><input type="checkbox" name="course_ids" value="{{ course.id }}"> {{ course.title }} — {{ course.domain }}</label>
+      {% empty %}<p>No active courses available.</p>{% endfor %}
+    </div>
+    <button class="primary" type="submit">Save trainer assignments</button>
+  </form>
+</section>
+{% else %}
+<section class="panel">
+  <h2>Create Question Bank</h2>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="create_bank">
+    <label>Assigned course
+      <select name="course_id" required><option value="">Select course</option>
+        {% for course in qb_courses %}<option value="{{ course.id }}">{{ course.title }} — {{ course.domain }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Question Bank title<input name="title" maxlength="180" placeholder="Example: Python Programming - Unit 1" required></label>
+    <label>Description<textarea name="description" rows="3"></textarea></label>
+    <button class="primary" type="submit">Create Draft Question Bank</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>{% if is_qb_admin %}All Question Banks{% else %}My Question Banks{% endif %}</h2>
+  <div class="tablewrap"><table><thead><tr><th>Bank</th><th>Course</th>{% if is_qb_admin %}<th>Trainer</th>{% endif %}<th>Questions</th><th>Status</th><th>Action</th></tr></thead><tbody>
+  {% for bank in question_banks %}
+    <tr><td><strong>{{ bank.title }}</strong>{% if bank.admin_comment %}<p class="muted">Feedback: {{ bank.admin_comment }}</p>{% endif %}</td>
+    <td>{{ bank.course_title }}</td>{% if is_qb_admin %}<td>{{ bank.trainer_name }}</td>{% endif %}
+    <td>{{ bank.question_count }}</td><td>{{ bank.status|title }}</td>
+    <td><a href="/portal/question-banks.php?bank={{ bank.id }}">Open</a></td></tr>
+  {% empty %}<tr><td colspan="6">No Question Banks found.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+{% if selected_bank %}
+<section class="panel">
+  <h2>{{ selected_bank.title }}</h2>
+  <p class="muted">{{ selected_bank.course_title }} · {{ selected_bank.trainer_name }} · Status: {{ selected_bank.status|title }}</p>
+  {% if not is_qb_admin and selected_bank.status == 'draft' or not is_qb_admin and selected_bank.status == 'revision_required' %}
+  <form method="post" id="questionBankForm">{% csrf_token %}
+    <input type="hidden" name="action" value="save_draft_questions">
+    <input type="hidden" name="bank_id" value="{{ selected_bank.id }}">
+    <div class="qb-question-head"><div><h3>Questions</h3><p class="qb-muted">Add questions using the + button. Save Draft keeps this bank private until you submit it for review.</p></div>
+      <button type="button" class="qb-plus" id="addQuestion" aria-label="Add question" title="Add question">+</button>
+    </div>
+    <div id="questionList">
+      {% for question in bank_questions %}
+      <div class="qb-card question-card">
+        <div class="qb-question-head"><strong class="question-title">Question {{ forloop.counter }}</strong><button type="button" class="remove-question" aria-label="Remove question">Remove</button></div>
+        <label>Question<textarea name="question_text[]" rows="3" maxlength="5000" required>{{ question.question_text }}</textarea></label>
+        <div class="qb-grid">
+          <label>Option A<textarea name="option_a[]" rows="2" required>{{ question.option_a }}</textarea></label>
+          <label>Option B<textarea name="option_b[]" rows="2" required>{{ question.option_b }}</textarea></label>
+          <label>Option C<textarea name="option_c[]" rows="2" required>{{ question.option_c }}</textarea></label>
+          <label>Option D<textarea name="option_d[]" rows="2" required>{{ question.option_d }}</textarea></label>
+        </div>
+        <div class="qb-grid">
+          <label>Correct answer<select name="correct_option[]" required>
+            <option value="">Select answer</option>
+            {% for key in "ABCD" %}<option value="{{ key }}" {% if question.correct_option == key %}selected{% endif %}>{{ key }}</option>{% endfor %}
+          </select></label>
+          <label>Unit (optional)<input name="unit_name[]" maxlength="120" value="{{ question.unit_name }}"></label>
+          <label>Difficulty<select name="difficulty[]">
+            <option value="easy" {% if question.difficulty == 'easy' %}selected{% endif %}>Easy</option>
+            <option value="medium" {% if question.difficulty == 'medium' or not question.difficulty %}selected{% endif %}>Medium</option>
+            <option value="hard" {% if question.difficulty == 'hard' %}selected{% endif %}>Hard</option>
+          </select></label>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="qb-actions">
+      <button type="button" class="secondary" id="addQuestionBottom">+ Add another question</button>
+      <button type="submit" class="primary">Save Draft</button>
+    </div>
+  </form>
+  <form method="post" style="margin-top:12px">{% csrf_token %}
+    <input type="hidden" name="action" value="submit_bank">
+    <input type="hidden" name="bank_id" value="{{ selected_bank.id }}">
+    <button class="primary" type="submit" onclick="return confirm('Submit this Question Bank to Admin for review? Make sure you have saved your latest changes first.')">Submit for Review</button>
+  </form>
+  {% endif %}
+
+  {% if is_qb_admin %}
+    <h3>Review</h3>
+    {% if selected_bank.status == 'submitted' %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="bank_id" value="{{ selected_bank.id }}">
+      <label>Admin comment<textarea name="admin_comment" rows="2"></textarea></label>
+      <div class="qb-actions">
+        <button class="primary" type="submit" name="action" value="approve_bank">Approve</button>
+        <button class="secondary" type="submit" name="action" value="request_revision">Request revision</button>
+        <button class="secondary" type="submit" name="action" value="reject_bank">Reject</button>
+      </div>
+    </form>
+    {% endif %}
+  {% endif %}
+
+  <h3>Saved questions ({{ bank_questions|length }})</h3>
+  {% for question in bank_questions %}
+    <div class="qb-card"><strong>Q{{ forloop.counter }}. {{ question.question_text }}</strong>
+      <p>A. {{ question.option_a }}</p><p>B. {{ question.option_b }}</p><p>C. {{ question.option_c }}</p><p>D. {{ question.option_d }}</p>
+      {% if is_qb_admin %}<p><strong>Correct answer: {{ question.correct_option }}</strong></p>{% endif %}
+    </div>
+  {% empty %}<p>No questions saved yet. Use + Add Question to begin.</p>{% endfor %}
+</section>
+{% endif %}
+</div>
+
+{% if selected_bank and not is_qb_admin %}
+<script>
+(function(){
+  const list=document.getElementById('questionList');
+  const add=document.getElementById('addQuestion');
+  const addBottom=document.getElementById('addQuestionBottom');
+  if(!list) return;
+  function renumber(){
+    list.querySelectorAll('.question-card').forEach((card,i)=>{
+      const title=card.querySelector('.question-title');
+      if(title) title.textContent='Question '+(i+1);
+    });
+  }
+  function addCard(){
+    const card=document.createElement('div');
+    card.className='qb-card question-card';
+    card.innerHTML=`
+      <div class="qb-question-head"><strong class="question-title"></strong><button type="button" class="remove-question">Remove</button></div>
+      <label>Question<textarea name="question_text[]" rows="3" maxlength="5000" required></textarea></label>
+      <div class="qb-grid">
+        <label>Option A<textarea name="option_a[]" rows="2" required></textarea></label>
+        <label>Option B<textarea name="option_b[]" rows="2" required></textarea></label>
+        <label>Option C<textarea name="option_c[]" rows="2" required></textarea></label>
+        <label>Option D<textarea name="option_d[]" rows="2" required></textarea></label>
+      </div>
+      <div class="qb-grid">
+        <label>Correct answer<select name="correct_option[]" required><option value="">Select answer</option><option>A</option><option>B</option><option>C</option><option>D</option></select></label>
+        <label>Unit (optional)<input name="unit_name[]" maxlength="120"></label>
+        <label>Difficulty<select name="difficulty[]"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+      </div>`;
+    list.appendChild(card); renumber(); card.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+  add.addEventListener('click',addCard);
+  if(addBottom) addBottom.addEventListener('click',addCard);
+  list.addEventListener('click',e=>{
+    if(e.target.classList.contains('remove-question')){
+      e.target.closest('.question-card').remove(); renumber();
+    }
+  });
+  renumber();
+})();
+</script>
+{% endif %}
+{% endblock %}

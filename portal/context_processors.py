@@ -26,6 +26,8 @@ def portal_context(request):
             ('/portal/courses.php', 'Courses & fees'),
             ('/portal/batches.php', 'Batches & schedules'),
             ('/portal/trainer.php', 'Trainer workspace'),
+            ('/portal/question-banks.php', 'Question Banks'),
+            ('/portal/exam-generator.php', 'Online Exam Generator'),
             ('/portal/students.php', 'Student register'),
             ('/portal/referrals.php', 'Referrals & discount'),
             ('/portal/visitors/', 'Visitor log'),
@@ -33,10 +35,12 @@ def portal_context(request):
             ('/portal/reports.php', 'Reports'),
             ('/portal/upgrade.php', 'Portal upgrade'),
             ('/portal/audit.php', 'Activity log'),
+            ('/portal/marks.php', 'Marks & results'),
         ]
     elif is_trainer:
         nav = [
             ('/portal/trainer.php', 'Trainer workspace'),
+            ('/portal/question-banks.php', 'My Question Banks'),
             ('/portal/', 'Overview'),
             ('/portal/batches.php', 'My batches'),
             ('/portal/attendance.php', 'Attendance'),
@@ -48,6 +52,7 @@ def portal_context(request):
             ('/portal/', 'My dashboard'),
             ('/portal/catalog.php', 'Courses & registration'),
             ('/portal/referrals.php', 'Referrals & discount'),
+            ('/portal/online-exams/', 'Online Examinations'),
         ]
     return {
         'portal_user': u,

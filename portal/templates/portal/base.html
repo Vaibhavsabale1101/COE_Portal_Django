@@ -27,11 +27,15 @@
 <div class="shell">
   <aside>
     <div class="side-label">{% if is_admin %}MANAGEMENT{% else %}STUDENT PORTAL{% endif %}</div>
-    <nav>
-      {% for url, label in portal_nav %}
-        <a href="{{ url }}" {% if current_path == url %}aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </nav>
+    
+<nav>
+  {% for url, label in portal_nav %}
+    <a href="{{ url }}" {% if current_path == url %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+
+
+</nav>
+
     <p class="side-note">Courses. Learning.<br>Recognised achievement.</p>
   </aside>
   <main id="main">

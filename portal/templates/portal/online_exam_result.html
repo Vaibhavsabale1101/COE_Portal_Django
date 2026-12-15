@@ -1,0 +1,6 @@
+{% extends 'portal/base.html' %}
+{% block content %}
+<section class="panel"><h2>Examination submitted</h2><p><strong>{{ attempt.title }}</strong></p><p>Course: {{ attempt.course_title }}</p><p>Your answers have been submitted and evaluated.</p>
+{% if result_visible %}<h3>Your Result</h3><p><strong>Score: {{ attempt.score }} / {{ attempt.total_marks }}</strong></p>{% else %}<p class="muted">Your result has been recorded. The administrator has not published results yet.</p>{% endif %}
+<a href="/portal/online-exams/">Back to Online Examinations</a></section>
+{% endblock %}
