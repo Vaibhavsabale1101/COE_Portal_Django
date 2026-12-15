@@ -319,3 +319,53 @@ CREATE TABLE IF NOT EXISTS `django_session` (
 
 INSERT IGNORE INTO `coe_site_stats` (`id`, `total_visitors`) VALUES (1, 0);
 INSERT IGNORE INTO `coe_referral_config` (`id`, `discount_pct`) VALUES (1, 10.00);
+
+-- ============================================
+-- GPKP COLLEGE STUDENT VERIFICATION TABLE
+-- ============================================
+
+CREATE TABLE IF NOT EXISTS coe_college_students (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    roll_number VARCHAR(30) NOT NULL,
+    student_name VARCHAR(120) NOT NULL,
+    academic_year VARCHAR(20) NOT NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY unique_roll_number (roll_number)
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================
+-- GPKP STUDENT DISCOUNT - ENROLLMENT COLUMNS
+-- ============================================
+
+ALTER TABLE coe_enrollments
+    ADD COLUMN original_fee_paise BIGINT UNSIGNED NULL,
+    ADD COLUMN discount_type VARCHAR(30) NOT NULL DEFAULT 'none',
+    ADD COLUMN discount_pct DECIMAL(5,2) NOT NULL DEFAULT 0,
+    ADD COLUMN discount_paise BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    ADD COLUMN student_category VARCHAR(20) NOT NULL DEFAULT 'external',
+    ADD COLUMN college_roll_number VARCHAR(30) DEFAULT NULL;
+
+-- ============================================
+-- PRESERVE EXISTING ENROLLMENT FEES
+-- ============================================
+
+UPDATE coe_enrollments
+SET original_fee_paise = fee_paise
+WHERE original_fee_paise IS NULL;
+
+-- ============================================
+-- SAMPLE GPKP STUDENTS FOR TESTING
+-- ============================================
+
+INSERT INTO coe_college_students
+    (roll_number, student_name, academic_year, is_active)
+VALUES
+    ('TEST001', 'Student One', '2026-27', 1),
+    ('TEST002', 'Student Two', '2026-27', 1),
+    ('TEST003', 'Student Three', '2026-27', 1),
+    ('TEST004', 'Student Four', '2025-26', 0);

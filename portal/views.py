@@ -622,6 +622,7 @@ def portal_batch(request):
         if int(b['id']) not in allowed_ids:
             return HttpResponseForbidden('Not assigned to this course batch.')
 
+        # Fetch all sessions belonging to this batch
     sessions = rows(
         'SELECT * FROM coe_sessions WHERE batch_id = %s ORDER BY session_date, start_time',
         [b['id']]
@@ -1318,6 +1319,8 @@ def portal_audit(request):
             'next_page': page + 1,
         },
     )
+
+
 def verify_gpkp_student(roll_number):
     roll_number = (roll_number or '').strip().upper()
 
@@ -1341,6 +1344,8 @@ def verify_gpkp_student(roll_number):
         )
 
     return student
+
+
 def portal_action(request):
     u, resp = _require_user(request)
     if resp:

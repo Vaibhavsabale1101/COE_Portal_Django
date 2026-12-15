@@ -1,6 +1,6 @@
 from django.conf import settings
 from .services import current_user
-
+from .models import SiteStats
 
 PUBLIC_NAV = [
     ('/', 'Home'),
@@ -14,12 +14,16 @@ PUBLIC_NAV = [
     ('/portal/', 'Training Portal'),
 ]
 
-
 def portal_context(request):
     u = current_user(request)
     role = (u.get('role') if u else '') or ''
     is_admin = role == 'admin'
     is_trainer = role == 'trainer'
+
+    # Get total website visitors from database
+    stats = SiteStats.objects.filter(id=1).first()
+    total_visitors = stats.total_visitors if stats else 0
+
     if is_admin:
         nav = [
             ('/portal/', 'Overview'),
@@ -54,6 +58,7 @@ def portal_context(request):
             ('/portal/referrals.php', 'Referrals & discount'),
             ('/portal/online-exams/', 'Online Examinations'),
         ]
+
     return {
         'portal_user': u,
         'is_admin': is_admin,
@@ -62,4 +67,5 @@ def portal_context(request):
         'portal_nav': nav,
         'current_path': request.path,
         'app_version': getattr(settings, 'APP_VERSION', '1.0'),
+        'total_visitors': total_visitors,
     }
