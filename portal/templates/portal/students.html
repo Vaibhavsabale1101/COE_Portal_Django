@@ -25,4 +25,75 @@
     </table>
   </div>
 </section>
+
+<section class="panel" style="margin-top:24px;">
+  <h2>Register new student & fee structure</h2>
+  {% if reg_error %}<p class="error">{{ reg_error }}</p>{% endif %}
+  <form method="post" action="/portal/students.php">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="register_student">
+    <div class="form-grid">
+      <label>Full name <input type="text" name="name" value="{{ reg_form.name|default:'' }}" required></label>
+      <label>Email <input type="email" name="email" value="{{ reg_form.email|default:'' }}" required></label>
+      <label>Phone <input type="text" name="phone" value="{{ reg_form.phone|default:'' }}" required></label>
+      <label>Institute <input type="text" name="institute" value="{{ reg_form.institute|default:'' }}"></label>
+      <label>Qualification <input type="text" name="qualification" value="{{ reg_form.qualification|default:'' }}"></label>
+      <label>Address <input type="text" name="address" value="{{ reg_form.address|default:'' }}"></label>
+      <label>Password (12–72 chars) <input type="password" name="password" minlength="12" maxlength="72" required></label>
+      <label>Confirm password <input type="password" name="confirm_password" minlength="12" maxlength="72" required></label>
+
+      <label>Course
+        <select name="course_id" id="reg_course_id">
+          <option value="">-- Optional / Select course --</option>
+          {% for c in courses %}
+          <option value="{{ c.id }}" {% if reg_form.course_id == c.id %}selected{% endif %}>{{ c.title }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label>Batch (sets base fee)
+        <select name="batch_id" id="reg_batch_id">
+          <option value="">-- Account only (no enrollment) --</option>
+          {% for b in batches %}
+          <option value="{{ b.id }}" data-course="{{ b.course_id }}" data-fee-inr="{{ b.fee_paise|floatformat:-2 }}" {% if reg_form.batch_id == b.id %}selected{% endif %}>{{ b.code }} · {{ b.course_title }} ({{ b.status }})</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label>Student category
+        <select name="student_category">
+          <option value="external" {% if reg_form.student_category == 'external' %}selected{% endif %}>External</option>
+          <option value="gpkp" {% if reg_form.student_category == 'gpkp' %}selected{% endif %}>GPKP Student</option>
+        </select>
+      </label>
+
+      <label>College roll number <input type="text" name="college_roll_number" value="{{ reg_form.college_roll_number|default:'' }}"></label>
+
+      <label>Discount type
+        <select name="discount_type">
+          <option value="none" {% if reg_form.discount_type == 'none' %}selected{% endif %}>None</option>
+          <option value="percent" {% if reg_form.discount_type == 'percent' %}selected{% endif %}>Percentage (%)</option>
+          <option value="flat" {% if reg_form.discount_type == 'flat' %}selected{% endif %}>Flat amount (₹)</option>
+        </select>
+      </label>
+
+      <label>Discount value (% or ₹) <input type="number" step="0.01" min="0" name="discount_value" value="{{ reg_form.discount_value|default:'0' }}"></label>
+      <label>Initial payment (₹) <input type="number" step="0.01" min="0" name="initial_paid_inr" value="{{ reg_form.initial_paid_inr|default:'0' }}"></label>
+
+      <label>Payment method
+        <select name="payment_method">
+          <option value="Cash" {% if reg_form.payment_method == 'Cash' %}selected{% endif %}>Cash</option>
+          <option value="UPI" {% if reg_form.payment_method == 'UPI' %}selected{% endif %}>UPI</option>
+          <option value="Bank Transfer" {% if reg_form.payment_method == 'Bank Transfer' %}selected{% endif %}>Bank Transfer</option>
+          <option value="Cheque" {% if reg_form.payment_method == 'Cheque' %}selected{% endif %}>Cheque</option>
+        </select>
+      </label>
+
+      <label>Payment reference / receipt note <input type="text" name="payment_reference" value="{{ reg_form.payment_reference|default:'' }}"></label>
+      <label>Paid on date <input type="date" name="paid_on" value="{{ reg_form.paid_on|default:'' }}"></label>
+    </div>
+    <button class="primary" type="submit" style="margin-top:12px;">Create student & enroll</button>
+  </form>
+</section>
+
 {% endblock %}

@@ -1,3 +1,4 @@
+from django.utils import timezone
 import csv
 import datetime
 import json
@@ -653,9 +654,132 @@ def portal_students(request):
     u, resp = _require_admin(request)
     if resp:
         return resp
+    reg_error = ''
+    reg_form = {}
+    courses = rows("SELECT id, title, domain, fee_paise FROM coe_courses WHERE active = 1 ORDER BY title")
+    batches = rows(
+        "SELECT b.id, b.course_id, b.code, b.fee_paise, b.status, c.title AS course_title "
+        "FROM coe_batches b JOIN coe_courses c ON c.id = b.course_id ORDER BY b.id DESC"
+    )
+    if request.method == 'POST' and request.POST.get('action') == 'register_student':
+        try:
+            name = inp(request.POST, 'name', 120)
+            email = inp(request.POST, 'email', 190).lower()
+            if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+                raise ValueError('Enter a valid email.')
+            phone = inp(request.POST, 'phone', 25)
+            if not re.fullmatch(r'[+0-9 ()-]{7,25}', phone):
+                raise ValueError('Enter a valid phone number.')
+            pw = str(request.POST.get('password', ''))
+            if len(pw) < 12 or len(pw) > 72:
+                raise ValueError('Use a password of 12–72 characters.')
+            if pw != str(request.POST.get('confirm_password', '')):
+                raise ValueError('Passwords do not match.')
+            institute = inp(request.POST, 'institute', 190)
+            qualification = inp(request.POST, 'qualification', 120)
+            address = inp(request.POST, 'address', 500)
+
+            course_id = int(request.POST.get('course_id', 0) or 0)
+            batch_id = int(request.POST.get('batch_id', 0) or 0)
+            student_category = inp(request.POST, 'student_category', 20) or 'external'
+            if student_category not in ('external', 'gpkp'):
+                student_category = 'external'
+            college_roll_number = inp(request.POST, 'college_roll_number', 30) or None
+
+            discount_type = inp(request.POST, 'discount_type', 30) or 'none'
+            if discount_type not in ('none', 'percent', 'flat'):
+                discount_type = 'none'
+            discount_val_raw = (request.POST.get('discount_value') or '0').strip()
+            try:
+                discount_val = max(0.0, float(discount_val_raw))
+            except ValueError:
+                discount_val = 0.0
+
+            paid_inr_raw = (request.POST.get('initial_paid_inr') or '0').strip()
+            try:
+                initial_paid_paise = max(0, int(round(float(paid_inr_raw) * 100)))
+            except ValueError:
+                initial_paid_paise = 0
+
+            pay_method = inp(request.POST, 'payment_method', 30) or 'Cash'
+            if pay_method not in ('Cash', 'UPI', 'Bank Transfer', 'Cheque'):
+                pay_method = 'Cash'
+            pay_ref = inp(request.POST, 'payment_reference', 150)
+            paid_on = inp(request.POST, 'paid_on', 20) or timezone.localdate().isoformat()
+
+            reg_form = {
+                'name': name, 'email': email, 'phone': phone,
+                'institute': institute, 'qualification': qualification, 'address': address,
+                'course_id': course_id, 'batch_id': batch_id,
+                'student_category': student_category,
+                'college_roll_number': college_roll_number or '',
+                'discount_type': discount_type, 'discount_value': discount_val_raw,
+                'initial_paid_inr': paid_inr_raw, 'payment_method': pay_method,
+                'payment_reference': pay_ref, 'paid_on': paid_on,
+            }
+
+            with transaction.atomic():
+                execute(
+                    'INSERT INTO coe_users(name, email, password_hash, phone, institute, qualification, address) VALUES(%s, %s, %s, %s, %s, %s, %s)',
+                    [name, email, make_password(pw), phone, institute, qualification, address],
+                )
+                user_row = one('SELECT id FROM coe_users WHERE email = %s', [email])
+                user_id = int(user_row['id'])
+
+                if batch_id:
+                    batch_row = one('SELECT id, course_id, fee_paise FROM coe_batches WHERE id = %s', [batch_id])
+                    if not batch_row:
+                        raise ValueError('Selected batch was not found.')
+                    if course_id and int(batch_row['course_id']) != course_id:
+                        raise ValueError('Selected batch does not belong to the chosen course.')
+                    course_id = int(batch_row['course_id'])
+                    original_fee_paise = int(batch_row['fee_paise'] or 0)
+
+                    if discount_type == 'percent':
+                        discount_pct = min(100.0, discount_val)
+                        discount_paise = int(round(original_fee_paise * (discount_pct / 100.0)))
+                    elif discount_type == 'flat':
+                        discount_paise = min(original_fee_paise, int(round(discount_val * 100)))
+                        discount_pct = round((discount_paise / original_fee_paise) * 100.0, 2) if original_fee_paise else 0.0
+                    else:
+                        discount_pct = 0.0
+                        discount_paise = 0
+
+                    final_fee_paise = max(0, original_fee_paise - discount_paise)
+                    execute(
+                        'INSERT INTO coe_enrollments('
+                        'user_id, batch_id, fee_paise, status, '
+                        'original_fee_paise, discount_type, discount_pct, discount_paise, '
+                        'student_category, college_roll_number'
+                        ') VALUES(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+                        [
+                            user_id, batch_id, final_fee_paise, 'registered',
+                            original_fee_paise, discount_type, discount_pct, discount_paise,
+                            student_category, college_roll_number,
+                        ],
+                    )
+                    if initial_paid_paise > 0:
+                        enr_row = one('SELECT id FROM coe_enrollments WHERE user_id = %s AND batch_id = %s', [user_id, batch_id])
+                        execute(
+                            'INSERT INTO coe_payments(enrollment_id, amount_paise, paid_on, method, reference, recorded_by) '
+                            'VALUES(%s, %s, %s, %s, %s, %s)',
+                            [int(enr_row['id']), initial_paid_paise, paid_on, pay_method, pay_ref or 'Initial registration', int(u['id'])],
+                        )
+
+            messages.success(request, f'Student registered: {name} ({email}).')
+            return redirect('/portal/students.php')
+        except IntegrityError:
+            reg_error = 'This email or roll number may already be registered.'
+        except ValueError as e:
+            reg_error = str(e)
+
     ctx = filter_register(request.GET)
     ctx['page_title'] = 'Student register'
     ctx['filter_target'] = '/portal/students.php'
+    ctx['reg_error'] = reg_error
+    ctx['reg_form'] = reg_form
+    ctx['courses'] = courses
+    ctx['batches'] = batches
     return render(request, 'portal/students.html', ctx)
 
 
